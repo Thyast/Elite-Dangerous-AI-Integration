@@ -16,7 +16,11 @@
     {
       "phrases": [
         "continue la route",
-        "continue la navigation"
+        "continue la navigation",
+        "reprends la route",
+        "reprend la route",
+        "reprends la navigation",
+        "reprend la navigation"
       ],
       "action": "target_next_system_in_route",
       "arguments": {}
