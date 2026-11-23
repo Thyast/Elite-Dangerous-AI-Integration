@@ -21,6 +21,7 @@ from ..ActionManager import ActionManager
 from ..PromptGenerator import PromptGenerator
 from ..Models import LLMModel, EmbeddingModel
 from ..Projections import get_state_dict, ProjectedStates
+from ..projections.current_status import CurrentStatusState
 from ..HudColorMatrix import HudColorMatrix
 
 keys: EDKeys = cast(EDKeys, None)
@@ -764,9 +765,35 @@ def next_system_in_route(args, projected_states):
     if not nav_info.get('NavRoute'):
         return "cannot target next system in route as no navigation route is currently set"
 
+    next_system = nav_info['NavRoute'][0]['StarSystem']
+
+    def target_confirmed(status: CurrentStatusState) -> bool:
+        destination = status.Destination
+        return bool(destination and destination.Name.casefold() == next_system.casefold()
+                    and status.GuiFocus != "GalaxyMap")
+
     setGameWindowActive()
     keys.send('TargetNextRouteSystem')
-    return "Targeting next system in route"
+    try:
+        event_manager.wait_for_condition('CurrentStatus', target_confirmed, 2)
+    except TimeoutError:
+        log("info", "Next route target is not active; refreshing the saved route in the galaxy map.")
+        _plotter()._ensure_galaxy_map_open(event_manager.get_current_state()[1], "GalaxyMapOpen")
+        keys.send('GalaxyMapOpen')
+        event_manager.wait_for_condition('CurrentStatus', lambda s: s.GuiFocus != "GalaxyMap", 4)
+        nav_info = get_state_dict(event_manager.get_current_state()[1], 'NavInfo')
+        if not nav_info.get('NavRoute'):
+            raise RuntimeError("No navigation route is available after reopening the galaxy map.")
+        next_system = nav_info['NavRoute'][0]['StarSystem']
+        keys.send('TargetNextRouteSystem')
+        try:
+            event_manager.wait_for_condition('CurrentStatus', target_confirmed, 4)
+        except TimeoutError as error:
+            raise RuntimeError(
+                "The next route system was not confirmed after reopening the galaxy map. "
+                "Check the Target Next System in Route binding; FSD was not engaged."
+            ) from error
+    return f"Next system in route targeted: {next_system}. FSD not engaged."
 
 
 def liftoff(args, projected_states):

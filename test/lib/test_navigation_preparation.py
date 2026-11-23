@@ -263,11 +263,13 @@ def test_host_target_action_selects_plotted_route_without_previous_target(naviga
     def send(key):
         calls.append(("key", key))
         states["NavInfo"]["NextJumpTarget"] = "Intermediate"
+        states["CurrentStatus"]["Destination"] = {"Name": "Intermediate"}
 
     keys.send.side_effect = send
     activate = Mock()
     monkeypatch.setattr(Actions, "keys", keys)
     monkeypatch.setattr(Actions, "setGameWindowActive", activate)
+    monkeypatch.setattr(Actions, "event_manager", helper._event_manager)
     helper._action_manager.actions["target_next_system_in_route"]["method"] = Actions.next_system_in_route
 
     assert helper.prepare_navigation("Wolf 397")["status"] == "ready"
@@ -290,3 +292,55 @@ def test_host_target_action_does_not_reuse_stale_target_without_route(monkeypatc
     assert "no navigation route" in result
     keys.send.assert_not_called()
     activate.assert_not_called()
+
+
+@pytest.mark.parametrize("reactivation", ["not_needed", "succeeds", "fails"])
+def test_resume_route_requires_live_target_and_reactivates_saved_route(monkeypatch, reactivation):
+    states = {
+        "NavInfo": {"NavRoute": [{"StarSystem": "Next system"}],
+                    "NextJumpTarget": "Next system"},
+        "CurrentStatus": {"GuiFocus": "NoFocus", "Destination": None},
+    }
+    calls = []
+    waits = []
+    refreshed = False
+
+    def send(key):
+        calls.append(key)
+        if key == "GalaxyMapOpen":
+            states["CurrentStatus"]["GuiFocus"] = "NoFocus"
+        elif reactivation == "not_needed" or (refreshed and reactivation == "succeeds"):
+            states["CurrentStatus"]["Destination"] = {"Name": "Next system"}
+
+    def wait(name, condition, timeout):
+        waits.append(name)
+        model = CurrentStatusState(**states[name])
+        if not condition(model):
+            raise TimeoutError
+        return model
+
+    def open_map(_states, key):
+        nonlocal refreshed
+        assert key == "GalaxyMapOpen"
+        refreshed = True
+        states["CurrentStatus"]["GuiFocus"] = "GalaxyMap"
+        calls.append("open map")
+
+    monkeypatch.setattr(Actions, "setGameWindowActive", Mock())
+    monkeypatch.setattr(Actions, "keys", SimpleNamespace(send=send))
+    monkeypatch.setattr(Actions, "event_manager", SimpleNamespace(
+        get_current_state=lambda: ([], states), wait_for_condition=wait,
+    ))
+    monkeypatch.setattr(Actions, "_plotter", lambda: SimpleNamespace(
+        _ensure_galaxy_map_open=open_map,
+    ))
+
+    if reactivation == "fails":
+        with pytest.raises(RuntimeError, match="not confirmed"):
+            Actions.next_system_in_route({}, states)
+    else:
+        assert "Next system" in Actions.next_system_in_route({}, states)
+    assert calls == (["TargetNextRouteSystem"] if reactivation == "not_needed" else [
+        "TargetNextRouteSystem", "open map", "GalaxyMapOpen", "TargetNextRouteSystem",
+    ])
+    assert waits == ["CurrentStatus"] * (1 if reactivation == "not_needed" else 3)

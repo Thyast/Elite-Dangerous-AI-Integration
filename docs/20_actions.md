@@ -649,6 +649,13 @@ Language packs are JSON files in `src/lib/actions/languages/`, named with their 
 
 2. **Target next system in route**
 
+    Resume the already plotted route by sending the configured `TargetNextRouteSystem`
+    binding. This does not plot a new route or engage the FSD. French aliases include
+    "continue la route", "reprends la route", and "reprends la navigation".
+    The action verifies the selected destination in the live game status. If the
+    saved route is inactive after restarting the game, it opens and closes the
+    galaxy map, then retries targeting without recalculating the route.
+
     <details>
     <summary>Examples</summary>
     
