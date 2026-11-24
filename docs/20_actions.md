@@ -60,15 +60,33 @@ languages and optional `voice_aliases` describe the business meaning independent
 of the GUI language. Opening a panel never calculates a route or modifies a plan.
 
 In **VR Overlay / Full Window**, select **Window content / Streamlined panels**
-and restart the assistant. This layout starts with no panel visible. A voice
-display request such as **"affiche la progression de l'amelioration du vaisseau"**
-opens the requested section in the center of the cockpit, world-locked rather
-than following your head. Another display request replaces the current panel.
-Say **"masque la fenetre"**, **"enleve la fenetre"** or **"ferme la fenetre"**
-to hide it until the next display request, without showing transient chat.
-An independently enabled Generative UI HUD remains available.
-Panels use their own per-ship placement profiles, initially centered and separate
-from the full window's saved position, rotation and adaptive sizing.
+and restart the assistant. This layout starts with no panel visible. Panels are
+laid out on a wide, transparent, world-locked canvas (2.4 m by default) in a 3x3
+grid of slots: `top-left`, `top`, `top-right`, `left`, `center`, `right`,
+`bottom-left`, `bottom`, `bottom-right`. Several panels can be open at once, one
+per tab or plugin view, each on a translucent black background. Panels in the
+same column share its height.
+
+These commands are recognized locally, without waiting for the language model:
+
+- **"affiche la progression de l'amelioration du vaisseau"** opens the section
+  in the first free slot (center first, then left and right).
+- **"affiche le chat en bas a gauche"** opens a panel in a given slot.
+- **"place les ameliorations a droite"** or **"mets le chat a gauche"** moves a
+  panel (`placeUIPanel`); a panel already there swaps places with it.
+- **"ferme le chat"** or **"ferme la fenetre des plans"** closes one panel
+  (`closeUIPanel`); the interface hides when the last one closes.
+- **"ferme la fenetre"**, **"masque tout"** or **"enleve la fenetre"** closes
+  every panel (`setUIVisibility`).
+
+Names come from the built-in tabs, plugin view and section labels in every
+language, and plugin `voice_aliases`. Requests that are not recognized still go
+to the language model, which uses the same instant actions. Generative UI never
+moves, hides or closes COVAS:NEXT panels; when the Generative UI HUD is enabled,
+its content is drawn behind the panels. Panels use their own per-ship placement
+profiles, initially centered and separate from the full window's saved position,
+rotation and adaptive sizing. Saved panel sizes from the former single central
+panel are widened once to fit the canvas.
 
 World-locked VR windows (full window and panels) are placed on a sphere centered
 on your eyes whose axes stay fixed to the cockpit. Horizontal and vertical offsets

@@ -39,6 +39,7 @@ import { VoiceActivationStatusComponent } from "../components/voice-activation-s
 import { OverlayViewComponent } from "../overlay-view/overlay-view.component";
 import { GenUiRenderComponent } from "../components/gen-ui-render/gen-ui-render.component";
 import { UISectionService } from "../services/ui-section.service";
+import { EMPTY_VR_PANEL_LAYOUT, VrPanel, VrPanelLayout, vrPanelRect } from "./vr-panel-layout";
 
 const CHAT_SHOW_EVENTS_KEY = "covas.ui.chat-show-events";
 
@@ -102,6 +103,8 @@ export class MainViewComponent implements OnInit, OnDestroy {
     private uiChangeSubscription?: Subscription;
     private uiVisibilitySubscription?: Subscription;
     private vrAdjustmentSubscription?: Subscription;
+    private vrPanelsSubscription?: Subscription;
+    vrPanels: VrPanelLayout = EMPTY_VR_PANEL_LAYOUT;
     vrAdjustmentActive = false;
     get reducedFramePercent(): number | null {
         const factor = this.config?.overlay_vr_gaze_reduction_factor;
@@ -182,7 +185,10 @@ export class MainViewComponent implements OnInit, OnDestroy {
             let result;
             try {
                 this.changeDetector.detectChanges();
-                result = { success: true, ...this.sections.apply(this.host.nativeElement, request,
+                const root = this.isPanelLayout
+                    ? this.host.nativeElement.querySelector<HTMLElement>(".vr-panel.focused") ?? this.host.nativeElement
+                    : this.host.nativeElement;
+                result = { success: true, ...this.sections.apply(root, request,
                     () => this.changeDetector.detectChanges()) };
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
@@ -200,6 +206,9 @@ export class MainViewComponent implements OnInit, OnDestroy {
         if (this.isOverlayInterface) {
             this.vrAdjustmentSubscription = this.uiService.vrAdjustmentActive$.subscribe(active => {
                 this.vrAdjustmentActive = active;
+            });
+            this.vrPanelsSubscription = this.uiService.vrPanels$?.subscribe(layout => {
+                this.vrPanels = layout;
             });
             this.uiVisibilitySubscription = this.uiService.overlayInterfaceVisible$.subscribe(visible => {
                 this.overlayInterfaceVisible = visible;
@@ -321,6 +330,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
         this.sectionSubscription?.unsubscribe();
         this.vrAdjustmentSubscription?.unsubscribe();
         this.uiVisibilitySubscription?.unsubscribe();
+        this.vrPanelsSubscription?.unsubscribe();
         if (this.isOverlayInterface) document.documentElement.classList.remove("overlay-window", "vr-panels-window");
         this.pluginViewsSubscription?.unsubscribe();
         if (this.systemSubscription) {
@@ -341,6 +351,15 @@ export class MainViewComponent implements OnInit, OnDestroy {
         if (this.shipInfoSubscription) {
             this.shipInfoSubscription.unsubscribe();
         }
+    }
+
+    panelStyle(panel: VrPanel): Record<string, string> {
+        const rect = vrPanelRect(this.vrPanels, panel);
+        return { left: `${rect.left}%`, top: `${rect.top}%`, width: `${rect.width}%`, height: `${rect.height}%` };
+    }
+
+    pluginViewFor(target: string): RegisteredUIView | undefined {
+        return this.pluginViews.find(view => view.target === target);
     }
 
     private builtinRuntimeTabs(): string[] {
@@ -402,7 +421,8 @@ export class MainViewComponent implements OnInit, OnDestroy {
     }
 
     private scrollActiveTab(direction: "top" | "up" | "down" | "bottom"): void {
-        const activeTab = document.querySelector<HTMLElement>(".mat-mdc-tab-body-active");
+        const activeTab = document.querySelector<HTMLElement>(
+            this.isPanelLayout ? ".vr-panel.focused" : ".mat-mdc-tab-body-active");
         if (!activeTab) return;
 
         const scrollContainer = Array.from(activeTab.querySelectorAll<HTMLElement>("*")).find((element) => {
@@ -487,7 +507,8 @@ export class MainViewComponent implements OnInit, OnDestroy {
                 vrGazeReducedOpacity: settings?.overlay_vr_gaze_reduced_opacity ?? 0.25,
                 standaloneTransparent: this.config?.overlay_standalone_transparent ?? true,
                 standaloneBackgroundColor: this.config?.overlay_standalone_background_color ?? "#000000",
-                vrSizeMeters: settings?.overlay_vr_size_meters ?? 0.9,
+                vrLayout: panels ? "panels" : "window",
+                vrSizeMeters: settings?.overlay_vr_size_meters ?? (panels ? 2.4 : 0.9),
                 vrAnchor: full ? "world" : this.config?.overlay_vr_anchor ?? "head",
                 vrHorizontalOffset: settings?.overlay_vr_horizontal_offset ?? 0,
                 vrVerticalOffset: settings?.overlay_vr_vertical_offset ?? 0,

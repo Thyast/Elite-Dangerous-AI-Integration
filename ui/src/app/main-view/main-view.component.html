@@ -27,6 +27,49 @@
         <div class="settings-container">
             <app-settings-menu [pluginViews]="configPluginViews" (questEditorVisibilityChange)="onQuestEditorVisibilityChange($event)"></app-settings-menu>
         </div>
+    } @else if (isPanelLayout) {
+        <div class="vr-panels">
+            @for (panel of vrPanels.panels; track panel.tab) {
+                <section class="vr-panel" [class.focused]="panel.tab === vrPanels.focused" [ngStyle]="panelStyle(panel)">
+                    @switch (panel.tab) {
+                        @case ("chat") {
+                            <div class="tab-content-container chat-container">
+                                <app-chat-container [showEvents]="showChatEvents"></app-chat-container>
+                            </div>
+                        }
+                        @case ("status") {
+                            <div class="tab-content-container"><div class="status-container-tab"><app-status-container></app-status-container></div></div>
+                        }
+                        @case ("navigation") {
+                            <div class="tab-content-container"><div class="navigation-container-tab"><app-navigation-container></app-navigation-container></div></div>
+                        }
+                        @case ("storage") {
+                            <div class="tab-content-container"><div class="storage-container-tab"><app-storage-container></app-storage-container></div></div>
+                        }
+                        @case ("tasks") {
+                            <div class="tab-content-container"><div class="tasks-container-tab"><app-tasks-container></app-tasks-container></div></div>
+                        }
+                        @case ("station") {
+                            <div class="tab-content-container"><div class="station-container-tab"><app-station-container></app-station-container></div></div>
+                        }
+                        @case ("logbook") {
+                            <div class="tab-content-container"><app-memories-container></app-memories-container></div>
+                        }
+                        @case ("search") {
+                            <div class="tab-content-container"><app-search-results-container></app-search-results-container></div>
+                        }
+                        @case ("actions") {
+                            <div class="tab-content-container actions-container"><app-actions-container></app-actions-container></div>
+                        }
+                        @default {
+                            @if (pluginViewFor(panel.tab); as view) {
+                                <div class="tab-content-container"><app-plugin-view [view]="view" /></div>
+                            }
+                        }
+                    }
+                </section>
+            }
+        </div>
     } @else {
         <div class="runtime-container">
             <app-voice-activation-status></app-voice-activation-status>

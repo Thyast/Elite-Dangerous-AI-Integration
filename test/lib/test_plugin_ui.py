@@ -121,6 +121,66 @@ def register_upgrade_view(manager, guid='upgrades-guid', title='Am\u00e9lioratio
     return plugin
 
 
+@pytest.mark.parametrize('command, expected', [
+    ('Place les am\u00e9liorations \u00e0 droite.', ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'slot': 'right'})),
+    ('Place le chat \u00e0 gauche', ('showUI', {'tab': 'chat', 'slot': 'left'})),
+    ('mets la fen\u00eatre du chat en bas \u00e0 gauche', ('showUI', {'tab': 'chat', 'slot': 'bottom-left'})),
+    ('affiche la progression en haut \u00e0 droite',
+     ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'submenu': 'session', 'slot': 'top-right'})),
+    ('affiche les missions', ('showUI', {'tab': 'tasks', 'submenu': 'missions'})),
+    ('ferme le chat', ('closeUIPanel', {'tab': 'chat'})),
+    ('ferme la fen\u00eatre des plans', ('closeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('ferme la fen\u00eatre', ('setUIVisibility', {'visible': False})),
+    ('masque tout', ('setUIVisibility', {'visible': False})),
+    ('place le chat', None),
+    ('ferme la fen\u00eatre des plombs', None),
+    ('place une balise \u00e0 gauche', None),
+    ('quelle est la progression', None),
+])
+def test_vr_panel_commands_are_parsed_without_the_llm(manager, ui_actions, monkeypatch, command, expected):
+    manager, _ = manager
+    register_upgrade_view(manager)
+    action_manager, messages, _ = ui_actions
+    actions_ui.configure_plugin_ui(manager, action_manager)
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    assert actions_ui.parse_vr_panel_command(command) == expected
+    tools = action_manager.getToolsList('mainship', False, False, True)
+    prediction = actions_ui.predict_vr_panel_action(command, tools)
+    if expected is None:
+        assert prediction is None
+        return
+    assert (prediction[0].function.name, json.loads(prediction[0].function.arguments)) == expected
+    result = action_manager.runAction(prediction[0], {})
+    assert not result['content'].startswith('ERROR:')
+    assert len(messages) == 1
+
+
+def test_vr_panel_actions_send_layout_messages_and_exist_only_in_the_panels_layout(manager, ui_actions, monkeypatch):
+    manager, _ = manager
+    register_upgrade_view(manager)
+    action_manager, messages, _ = ui_actions
+    actions_ui.configure_plugin_ui(manager, action_manager)
+    config = {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'window'}
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: config)
+    names = lambda: {tool['function']['name'] for tool in action_manager.getToolsList('mainship', False, False, True)}
+    assert {'placeUIPanel', 'closeUIPanel'}.isdisjoint(names())
+    assert actions_ui.predict_vr_panel_action('place le chat \u00e0 gauche', action_manager.getToolsList('mainship', False, False, True)) is None
+    config['overlay_vr_full_layout'] = 'panels'
+    assert {'placeUIPanel', 'closeUIPanel'} <= names()
+    tab = action_manager.actions['placeUIPanel']['tool']['function']['parameters']['properties']['tab']
+    assert 'plugin:upgrades-guid:upgrades' in tab['enum']
+    actions_ui.place_ui_panel({'tab': 'plugin:upgrades-guid:upgrades', 'slot': 'top-left'}, {})
+    actions_ui.close_ui_panel({'tab': 'chat'}, {})
+    actions_ui.show_ui({'tab': 'chat', 'slot': 'bottom'}, {})
+    assert messages == [
+        {'type': 'ui', 'panel': {'operation': 'place', 'tab': 'plugin:upgrades-guid:upgrades', 'slot': 'top-left'}},
+        {'type': 'ui', 'panel': {'operation': 'close', 'tab': 'chat'}},
+        {'type': 'ui', 'show': 'chat', 'slot': 'bottom'},
+    ]
+    with pytest.raises(Exception):
+        actions_ui.place_ui_panel({'tab': 'chat', 'slot': 'nowhere'}, {})
+
+
 def test_plugins_register_same_local_view_id_without_collision_and_publish_translations(manager):
     manager, emitted = manager
     register(manager, 'alpha-guid')

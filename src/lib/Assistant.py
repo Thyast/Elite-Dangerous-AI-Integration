@@ -35,7 +35,7 @@ from typing import Any,  Callable, final
 import yaml
 from threading import Thread
 from .actions.Actions import engine_boost, set_speed, fire_weapons, get_visuals
-from .actions.actions_ui import predict_plugin_ui_action
+from .actions.actions_ui import predict_plugin_ui_action, predict_vr_panel_action
 from .Projections import get_state_dict, ProjectedStates
 from .QuestCatalogManager import remove_orphaned_quest_states
 
@@ -924,7 +924,8 @@ class Assistant:
             direct_ui_actions = None
             predicted_actions = None
             if tool_list and user_input and not tool_uses:
-                direct_ui_actions = predict_plugin_ui_action(user_input[-1], self.action_manager, tool_list)
+                direct_ui_actions = (predict_plugin_ui_action(user_input[-1], self.action_manager, tool_list)
+                                     or predict_vr_panel_action(user_input[-1], tool_list))
                 predicted_actions = direct_ui_actions
                 if not predicted_actions and self.config["use_action_cache_var"]:
                     predicted_actions = self.action_manager.predict_action(user_input[-1], tool_list)

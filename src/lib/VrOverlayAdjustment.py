@@ -30,6 +30,9 @@ PROFILE_DEFAULTS = {
     "overlay_vr_gaze_reduction_factor": 1.0,
     "overlay_vr_gaze_reduced_opacity": 0.25,
 }
+# The streamlined panels share one wide canvas whose fixed slots surround the cockpit view.
+PANEL_PROFILE_DEFAULTS = {**PROFILE_DEFAULTS, "overlay_vr_size_meters": 2.4}
+PANEL_CANVAS_SCALE = 2.4 / 0.9
 
 
 PLANAR_WINDOW_SHIFT = (0.5, (720 / 1280) / 2)
@@ -78,6 +81,25 @@ def migrate_to_spherical_placement(data: dict[str, Any]) -> None:
                 for key, profile in profiles.items()
             }
     data["overlay_vr_placement_model"] = "spherical"
+
+
+def migrate_panel_canvas(data: dict[str, Any]) -> None:
+    """Widen saved panel sizes once, from the former single central card to the slotted canvas."""
+    if data.get("overlay_vr_panel_canvas") == "wide":
+        return
+    low, high = PROFILE_LIMITS["overlay_vr_size_meters"]
+
+    def widen(profile: Any) -> Any:
+        size = profile.get("overlay_vr_size_meters") if isinstance(profile, dict) else None
+        if isinstance(size, (int, float)) and not isinstance(size, bool):
+            return {**profile, "overlay_vr_size_meters": round(min(high, max(low, size * PANEL_CANVAS_SCALE)), 4)}
+        return profile
+
+    if "overlay_vr_panel_last" in data:
+        data["overlay_vr_panel_last"] = widen(data["overlay_vr_panel_last"])
+    if isinstance(data.get("overlay_vr_panel_profiles"), dict):
+        data["overlay_vr_panel_profiles"] = {key: widen(value) for key, value in data["overlay_vr_panel_profiles"].items()}
+    data["overlay_vr_panel_canvas"] = "wide"
 
 
 def validate_profile(values: Any) -> dict[str, float]:
@@ -297,7 +319,7 @@ class VrOverlayAdjustment:
 
     def profile_defaults(self) -> dict[str, float]:
         if self.profile_prefix() == "overlay_vr_panel":
-            return dict(PROFILE_DEFAULTS)
+            return dict(PANEL_PROFILE_DEFAULTS)
         config = self.get_config()
         return {key: config.get(key, default) for key, default in PROFILE_DEFAULTS.items()}
 

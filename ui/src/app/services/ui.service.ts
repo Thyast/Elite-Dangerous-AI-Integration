@@ -2,6 +2,9 @@ import {Injectable, NgZone, OnDestroy} from "@angular/core";
 import {BaseMessage, TauriService} from "./tauri.service";
 import {BehaviorSubject, Subject, Subscription} from "rxjs";
 import type {ConfigMessage, RunningConfigMessage} from "./config.service";
+import {
+    closeVrPanel, EMPTY_VR_PANEL_LAYOUT, isVrPanelSlot, placeVrPanel, showVrPanel, VrPanelLayout,
+} from "../main-view/vr-panel-layout";
 
 export interface UISectionRequest {
     request_id: string;
@@ -17,13 +20,16 @@ export interface UIMessage extends BaseMessage {
     scroll?: "top" | "up" | "down" | "bottom",
     visible?: boolean,
     section?: UISectionRequest,
+    slot?: string,
+    panel?: { operation: "place" | "close", tab: string, slot?: string },
 }
 
 type UIChange = Pick<UIMessage, "type" | "show" | "submenu" | "scroll">;
 type NavigationMessage = { type: "request-current" }
     | { type: "navigation"; navigation: UIChange }
     | { type: "visibility"; visible: boolean }
-    | { type: "adjustment"; previousVisible: boolean };
+    | { type: "adjustment"; previousVisible: boolean }
+    | { type: "panels"; layout: VrPanelLayout };
 
 @Injectable({
     providedIn: "root",
@@ -40,6 +46,8 @@ export class UIService implements OnDestroy {
     public readonly overlayInterfaceVisible$ = this.overlayInterfaceVisibleSubject.asObservable();
     private readonly vrAdjustmentActiveSubject = new BehaviorSubject(false);
     public readonly vrAdjustmentActive$ = this.vrAdjustmentActiveSubject.asObservable();
+    private readonly vrPanelsSubject = new BehaviorSubject<VrPanelLayout>(EMPTY_VR_PANEL_LAYOUT);
+    public readonly vrPanels$ = this.vrPanelsSubject.asObservable();
     private readonly navigation = new BroadcastChannel("covas-ui-navigation");
 
     private readonly subscription: Subscription;
@@ -52,11 +60,13 @@ export class UIService implements OnDestroy {
                 if (panels !== this.panelsSelected) {
                     this.panelsSelected = panels;
                     this.visibilityBeforeAdjustment = null;
+                    this.vrPanelsSubject.next(EMPTY_VR_PANEL_LAYOUT);
                     this.overlayInterfaceVisibleSubject.next(!panels);
                 }
             }
             if (message.type === "backend_process_state" && this.panelsSelected) {
                 this.visibilityBeforeAdjustment = null;
+                this.vrPanelsSubject.next(EMPTY_VR_PANEL_LAYOUT);
                 this.overlayInterfaceVisibleSubject.next(false);
             }
             if (message.type === "vr_placement_state") {
@@ -75,9 +85,12 @@ export class UIService implements OnDestroy {
             if (message.type == 'ui') {
                 const msg = message as UIMessage;
                 if (msg.section) this.sectionRequests.next(msg.section);
+                if (this.panelsSelected) this.updatePanels(msg);
                 if (typeof msg.visible === "boolean" && this.visibilityBeforeAdjustment === null) {
+                    if (!msg.visible && this.panelsSelected) this.vrPanelsSubject.next(EMPTY_VR_PANEL_LAYOUT);
                     this.overlayInterfaceVisibleSubject.next(msg.visible);
-                } else if (msg.show && this.panelsSelected && this.visibilityBeforeAdjustment === null) {
+                } else if ((msg.show || msg.panel?.operation === "place") && this.panelsSelected
+                    && this.visibilityBeforeAdjustment === null) {
                     this.overlayInterfaceVisibleSubject.next(true);
                 }
                 if (msg.show || msg.scroll) {
@@ -97,9 +110,16 @@ export class UIService implements OnDestroy {
                         type: "adjustment", previousVisible: this.visibilityBeforeAdjustment,
                     } satisfies NavigationMessage);
                 }
+                if (this.vrPanelsSubject.value.panels.length) {
+                    this.navigation.postMessage({
+                        type: "panels", layout: this.vrPanelsSubject.value,
+                    } satisfies NavigationMessage);
+                }
                 this.navigation.postMessage({
                     type: "visibility", visible: this.overlayInterfaceVisibleSubject.value,
                 } satisfies NavigationMessage);
+            } else if (event.data.type === "panels") {
+                this.vrPanelsSubject.next(event.data.layout);
             } else if (event.data.type === "navigation") {
                 this.currentNavigation = event.data.navigation;
                 this.changeUISubject.next(event.data.navigation);
@@ -112,6 +132,19 @@ export class UIService implements OnDestroy {
             }
         });
         this.navigation.postMessage({ type: "request-current" } satisfies NavigationMessage);
+    }
+
+    private updatePanels(msg: UIMessage): void {
+        const layout = this.vrPanelsSubject.value;
+        if (msg.show) {
+            this.vrPanelsSubject.next(showVrPanel(layout, msg.show, msg.submenu, isVrPanelSlot(msg.slot) ? msg.slot : undefined));
+        } else if (msg.panel?.operation === "place" && isVrPanelSlot(msg.panel.slot)) {
+            this.vrPanelsSubject.next(placeVrPanel(layout, msg.panel.tab, msg.panel.slot));
+        } else if (msg.panel?.operation === "close") {
+            const next = closeVrPanel(layout, msg.panel.tab);
+            this.vrPanelsSubject.next(next);
+            if (!next.panels.length && this.visibilityBeforeAdjustment === null) this.overlayInterfaceVisibleSubject.next(false);
+        }
     }
 
     public showTab(tabName: string, submenu?: string) {

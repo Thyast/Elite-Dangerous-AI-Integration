@@ -1,5 +1,7 @@
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 import json
+import re
 import threading
 import unicodedata
 import uuid
@@ -13,13 +15,14 @@ from ..EventManager import EventManager
 from ..UI import send_message
 from ..Logger import log
 from ..Projections import get_state_dict, ProjectedStates
-from typing import Optional
+from typing import Any, Optional
 
 event_manager: Optional[EventManager] = None
 plugin_manager = None
 _section_requests: dict[str, tuple[threading.Event, dict]] = {}
 _section_lock = threading.Lock()
 _section_timeout = 5
+get_config: Callable[[], Mapping[str, Any] | None] = lambda: None
 
 
 def _section_prefills():
@@ -132,6 +135,145 @@ def _plugin_navigation_prefills(action_manager, targets, labels, section_labels)
             and candidates[_navigation_key(action_manager, phrase)] == arguments}
 
 
+VR_PANEL_SLOTS = ('top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right')
+_SLOT_PHRASES = sorted({
+    **{phrase: slot for vertical, v_fr, v_en in (('top', 'en haut', 'top'), ('bottom', 'en bas', 'bottom'))
+       for horizontal, h_fr, h_en in (('left', 'a gauche', 'left'), ('right', 'a droite', 'right'))
+       for slot in (f'{vertical}-{horizontal}',)
+       for phrase in (f'{v_fr} {h_fr}', f'{h_fr} {v_fr}', f'{v_en} {h_en}', f'in the {v_en} {h_en}',
+                      f'to the {v_en} {h_en}', f'at the {v_en} {h_en}')},
+    **dict.fromkeys(('a gauche', 'sur la gauche', 'to the left', 'on the left', 'left'), 'left'),
+    **dict.fromkeys(('a droite', 'sur la droite', 'to the right', 'on the right', 'right'), 'right'),
+    **dict.fromkeys(('en haut', 'at the top', 'on top', 'to the top', 'top'), 'top'),
+    **dict.fromkeys(('en bas', 'at the bottom', 'to the bottom', 'bottom'), 'bottom'),
+    **dict.fromkeys(('au centre', 'au milieu', 'en face', 'devant', 'in the center', 'in the centre',
+                     'in the middle', 'center', 'centre', 'middle'), 'center'),
+}.items(), key=lambda item: -len(item[0]))
+_PLACE_VERBS = ('place', 'mets', 'met', 'mettre', 'deplace', 'bouge', 'positionne', 'range', 'move', 'put')
+_SHOW_VERBS = ('affiche', 'montre', 'ouvre', 'show', 'open', 'display')
+_CLOSE_VERBS = ('ferme', 'masque', 'cache', 'enleve', 'retire', 'close', 'hide', 'remove')
+_WINDOW_WORDS = ('la fenetre', 'fenetre', 'le panneau', 'panneau', "l onglet", 'onglet', 'le sous onglet',
+                 'the window', 'window', 'the panel', 'panel', 'the tab', 'tab')
+_LINKS = ('de la', 'des', 'du', 'de', 'd', 'of the', 'of')
+_ARTICLES = ('les', 'le', 'la', 'l', 'mes', 'mon', 'ma', 'the', 'my')
+_CLOSE_ALL = {'', 'tout', 'tous les panneaux', 'toutes les fenetres', 'les fenetres', 'les panneaux', 'gui', 'la gui',
+              'all', 'everything', 'all panels', 'all windows'}
+_BUILTIN_PANEL_NAMES = {
+    'chat': ('chat',), 'discussion': ('chat',), 'conversation': ('chat',),
+    'statut': ('status',), 'etat': ('status',), 'status': ('status',),
+    'navigation': ('navigation',), 'route': ('navigation', 'route'),
+    'stockage': ('storage',), 'storage': ('storage',), 'cargaison': ('storage', 'cargo'),
+    'materiaux': ('storage', 'materials'), 'materials': ('storage', 'materials'),
+    'ingenieurs': ('storage', 'engineers'), 'engineers': ('storage', 'engineers'), 'modules': ('storage', 'modules'),
+    'vaisseaux': ('storage', 'ships'), 'ships': ('storage', 'ships'),
+    'taches': ('tasks',), 'tasks': ('tasks',), 'missions': ('tasks', 'missions'), 'quetes': ('tasks', 'quests'),
+    'station': ('station',), 'journal': ('logbook',), 'journal de bord': ('logbook',), 'logbook': ('logbook',),
+    'recherche': ('search',), 'search': ('search',), 'actions': ('actions',),
+}
+
+
+def _plain(text: str) -> str:
+    text = ''.join(char for char in unicodedata.normalize('NFKD', text.casefold()) if not unicodedata.combining(char))
+    text = re.sub(r"['\u2019\-]", ' ', text)
+    text = re.sub(r'[^\w\s:]', ' ', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def _strip_prefixes(text: str, prefixes) -> str:
+    for prefix in sorted(prefixes, key=len, reverse=True):
+        if text == prefix:
+            return ''
+        if text.startswith(prefix + ' '):
+            return text[len(prefix) + 1:]
+    return text
+
+
+def _panel_subject(text: str) -> str:
+    text = _strip_prefixes(text, ('moi',))
+    window = _strip_prefixes(text, _WINDOW_WORDS)
+    if window != text:
+        text = _strip_prefixes(window, _LINKS)
+    return _strip_prefixes(text, _ARTICLES)
+
+
+def _vr_panel_names() -> dict[str, set[tuple[str, ...]]]:
+    names: dict[str, set[tuple[str, ...]]] = {name: {target} for name, target in _BUILTIN_PANEL_NAMES.items()}
+
+    def add(name, target):
+        key = _strip_prefixes(_plain(name), _ARTICLES)
+        if key:
+            names.setdefault(key, set()).add(target)
+
+    if plugin_manager is not None:
+        for target, view in plugin_manager.get_ui_targets().items():
+            for name in (*_navigation_labels(plugin_manager, target, view['label']).values(), *view.get('voice_aliases', [])):
+                add(name, (target,))
+            for section in view['sections']:
+                for name in (*_navigation_labels(plugin_manager, target, section['label']).values(),
+                             *section.get('voice_aliases', [])):
+                    add(name, (target, section['key']))
+    return names
+
+
+def _resolve_panel(subject: str) -> tuple[str, ...] | None:
+    targets = _vr_panel_names().get(subject)
+    if not targets:
+        return None
+    if len({target[0] for target in targets}) != 1:
+        return None
+    return next(iter(targets)) if len(targets) == 1 else (next(iter(targets))[0],)
+
+
+def vr_panels_layout_active() -> bool:
+    config = get_config() or {}
+    return config.get('overlay_mode') == 'vr-full' and config.get('overlay_vr_full_layout') == 'panels'
+
+
+def parse_vr_panel_command(user_input: str) -> tuple[str, dict] | None:
+    """Recognise 'place the chat on the left', 'show the progress at the top right' or 'close the chat'."""
+    text = _plain(user_input)
+    verb = next((verb for verb in (*_PLACE_VERBS, *_SHOW_VERBS, *_CLOSE_VERBS)
+                 if text == verb or text.startswith(verb + ' ')), None)
+    if verb is None:
+        return None
+    rest = text[len(verb):].strip()
+    if verb in _CLOSE_VERBS:
+        subject = _panel_subject(rest)
+        if subject in _CLOSE_ALL or rest in _CLOSE_ALL:
+            return 'setUIVisibility', {'visible': False}
+        target = _resolve_panel(subject)
+        return ('closeUIPanel', {'tab': target[0]}) if target else None
+    slot = None
+    for phrase, candidate in _SLOT_PHRASES:
+        if rest.endswith(' ' + phrase):
+            rest, slot = rest[:-len(phrase) - 1].strip(), candidate
+            break
+    if slot is None and verb in _PLACE_VERBS:
+        return None
+    target = _resolve_panel(_panel_subject(rest))
+    if target is None:
+        return None
+    arguments = {'tab': target[0], **({'submenu': target[1]} if len(target) > 1 else {}),
+                 **({'slot': slot} if slot else {})}
+    return 'showUI', arguments
+
+
+def predict_vr_panel_action(
+    user_input: str, tools: list,
+) -> list[ChatCompletionMessageFunctionToolCall] | None:
+    """Handle panel display and placement locally, without waiting for the LLM, in the VR panels layout."""
+    if not vr_panels_layout_active():
+        return None
+    command = parse_vr_panel_command(user_input)
+    if command is None or not any(tool['function']['name'] == command[0] for tool in tools):
+        return None
+    log('debug', 'Direct VR panel request:', user_input, command)
+    return [ChatCompletionMessageFunctionToolCall(
+        type='function', id=str(uuid.uuid4()),
+        function=Function(name=command[0], arguments=json.dumps(command[1])),
+    )]
+
+
 def predict_plugin_ui_action(
     user_input: str, action_manager: ActionManager, tools: list,
 ) -> list[ChatCompletionMessageFunctionToolCall] | None:
@@ -191,6 +333,10 @@ def configure_plugin_ui(manager, action_manager):
         'The plugin labels and their keys are listed in the tab description. '
         'For a display request use showUI, not a plugin operation that calculates or modifies data.'
     )
+    for name in ('placeUIPanel', 'closeUIPanel'):
+        action = action_manager.actions.get(name)
+        if action is not None:
+            action['tool']['function']['parameters']['properties']['tab']['enum'] = properties['tab']['enum']
     if parameters == function['parameters']:
         return
     action_manager.registerAction(
@@ -334,12 +480,18 @@ def show_ui(obj, projected_states):
     if tab == 'station':
         checkStatus(projected_states, {'Docked': False})
 
+    slot = (obj or {}).get('slot')
+    if slot is not None and slot not in VR_PANEL_SLOTS:
+        raise ValueError(f"Unknown slot '{slot}'. Expected one of: {', '.join(VR_PANEL_SLOTS)}.")
+
     message = {
         "type": "ui",
         "show": tab,
     }
     if submenu:
         message["submenu"] = submenu
+    if slot:
+        message["slot"] = slot
     send_message(message)
 
     return f"{tab.capitalize()}{f' ({submenu})' if submenu else ''} is now being displayed"
@@ -352,6 +504,26 @@ def set_ui_visibility(obj, projected_states):
         raise ValueError("visible must be a boolean.")
     send_message({"type": "ui", "visible": visible})
     return "VR interface is now displayed" if visible else "VR interface hidden; transient chat remains available"
+
+
+def place_ui_panel(obj, projected_states):
+    """Move a streamlined VR panel to a fixed slot, opening it if needed."""
+    tab, slot = (obj or {}).get('tab'), (obj or {}).get('slot')
+    if not isinstance(tab, str) or not tab:
+        raise ValueError("tab is required.")
+    if slot not in VR_PANEL_SLOTS:
+        raise ValueError(f"Unknown slot '{slot}'. Expected one of: {', '.join(VR_PANEL_SLOTS)}.")
+    send_message({"type": "ui", "panel": {"operation": "place", "tab": tab, "slot": slot}})
+    return f"{tab} panel placed: {slot}"
+
+
+def close_ui_panel(obj, projected_states):
+    """Close one streamlined VR panel; the others stay in place."""
+    tab = (obj or {}).get('tab')
+    if not isinstance(tab, str) or not tab:
+        raise ValueError("tab is required.")
+    send_message({"type": "ui", "panel": {"operation": "close", "tab": tab}})
+    return f"{tab} panel closed"
 
 
 def scroll_ui(obj, projected_states):
@@ -455,12 +627,37 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
                     "description": "Optional submenu. Navigation: location, list, route. Storage: colonisation, cargo, carriers, materials (all material types), raw material, manufactured material, encoded material, locker, engineers, blueprints, modules, ships. Tasks: missions, quests, community-goals.",
                     "enum": ["location", "list", "route", "colonisation", "cargo", "carriers", "materials", "raw material", "manufactured material", "encoded material", "locker", "engineers", "blueprints", "modules", "ships", "missions", "quests", "community-goals"],
                 },
+                "slot": {
+                    "type": "string",
+                    "enum": list(VR_PANEL_SLOTS),
+                    "description": "VR panels layout only: requested position, for example 'affiche le chat a gauche'. Omit it otherwise.",
+                },
             },
             "required": ["tab"]
         },
         show_ui,
         'ui',
         cache_prefill=SHOW_UI_PREFILLS,
+    )
+    tab_schema = {"type": "string", "enum": ["chat", "status", "navigation", "storage", "station", "tasks", "logbook", "search", "actions"],
+                  "description": "Panel to move or close, using the same tab names as showUI."}
+    actionManager.registerAction(
+        'placeUIPanel',
+        "Move a COVAS:NEXT VR panel (chat, status, navigation, a plugin view, ...) to a fixed position around the cockpit, "
+        "for example 'place le chat a gauche' or 'mets les ameliorations en haut a droite'. Opens it if needed. "
+        "Instant; never use generate_overlay_ui to move COVAS:NEXT panels.",
+        {"type": "object", "properties": {
+            "tab": tab_schema,
+            "slot": {"type": "string", "enum": list(VR_PANEL_SLOTS)},
+        }, "required": ["tab", "slot"]},
+        place_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
+        'closeUIPanel',
+        "Close one COVAS:NEXT VR panel, for example 'ferme le chat' or 'ferme la fenetre des plans'; the other panels stay. "
+        "To hide every panel use setUIVisibility. Never use generate_overlay_ui to close COVAS:NEXT panels.",
+        {"type": "object", "properties": {"tab": deepcopy(tab_schema)}, "required": ["tab"]},
+        close_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
     )
     actionManager.registerAction(
         'scrollUI',

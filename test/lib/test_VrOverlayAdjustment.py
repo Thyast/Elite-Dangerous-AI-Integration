@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 
-from lib.VrOverlayAdjustment import PROFILE_DEFAULTS, POSITION_LIMITS, VrOverlayAdjustment, is_adjustment_request, migrate_to_spherical_placement, normalize_command, opacity_request, parse_movement, planar_to_spherical, reduction_request, ship_profile_key
+from lib.VrOverlayAdjustment import PANEL_PROFILE_DEFAULTS, PROFILE_DEFAULTS, POSITION_LIMITS, VrOverlayAdjustment, is_adjustment_request, migrate_panel_canvas, migrate_to_spherical_placement, normalize_command, opacity_request, parse_movement, planar_to_spherical, reduction_request, ship_profile_key
 
 
 @pytest.mark.parametrize("text", [
@@ -146,17 +146,33 @@ def test_panels_start_centered_without_inheriting_full_window_profiles_and_save_
     h.config.update(full_profile)
     h.config.update(overlay_vr_full_layout="panels", overlay_vr_full_last=full_profile,
                     overlay_vr_full_profiles={"size:S": dict(full_profile)})
-    assert h.control.settings() == PROFILE_DEFAULTS
-    assert apply_ship(h, "S") == PROFILE_DEFAULTS
+    assert h.control.settings() == PANEL_PROFILE_DEFAULTS
+    assert PANEL_PROFILE_DEFAULTS["overlay_vr_size_meters"] == 2.4
+    assert apply_ship(h, "S") == PANEL_PROFILE_DEFAULTS
     h.control.persist({"overlay_vr_size_meters": 1.1})
-    panel_profile = {**PROFILE_DEFAULTS, "overlay_vr_size_meters": 1.1}
+    panel_profile = {**PANEL_PROFILE_DEFAULTS, "overlay_vr_size_meters": 1.1}
     assert h.config["overlay_vr_panel_last"] == panel_profile
     assert h.config["overlay_vr_panel_profiles"] == {"size:S": panel_profile}
     assert h.config["overlay_vr_full_last"] == full_profile
     assert h.config["overlay_vr_full_profiles"] == {"size:S": full_profile}
     assert apply_ship(h, "M") == panel_profile
-    h.config["overlay_vr_panel_last"] = dict(PROFILE_DEFAULTS)
+    h.config["overlay_vr_panel_last"] = dict(PANEL_PROFILE_DEFAULTS)
     assert apply_ship(h, "S") == panel_profile
+
+
+def test_saved_panel_sizes_are_widened_once_for_the_slotted_canvas():
+    data = {"overlay_vr_panel_last": {**PROFILE_DEFAULTS, "overlay_vr_size_meters": 0.9},
+            "overlay_vr_panel_profiles": {"size:S": {**PROFILE_DEFAULTS, "overlay_vr_size_meters": 1.5}},
+            "overlay_vr_full_last": {**PROFILE_DEFAULTS, "overlay_vr_size_meters": 0.9}}
+    migrate_panel_canvas(data)
+    assert data["overlay_vr_panel_last"]["overlay_vr_size_meters"] == 2.4
+    assert data["overlay_vr_panel_profiles"]["size:S"]["overlay_vr_size_meters"] == 3.0
+    assert data["overlay_vr_full_last"]["overlay_vr_size_meters"] == 0.9
+    migrate_panel_canvas(data)
+    assert data["overlay_vr_panel_last"]["overlay_vr_size_meters"] == 2.4
+    fresh = {}
+    migrate_panel_canvas(fresh)
+    assert fresh == {"overlay_vr_panel_canvas": "wide"}
 
 @pytest.mark.parametrize("command", [
     "ajuste la position de la fen\u00eatre de Covas:Next", "facteur de r\u00e9duction \u00e0 cinq",

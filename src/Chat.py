@@ -1030,6 +1030,8 @@ class Chat:
         genui_manager = get_genui_manager()
         if genui_manager is not None:
             genui_manager.get_config = lambda: self.config
+        from lib.actions import actions_ui
+        actions_ui.get_config = lambda: self.config
 
         log("info", "Actions ready.")
         show_chat_message("info", "Actions ready.")

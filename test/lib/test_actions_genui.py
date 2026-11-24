@@ -67,19 +67,12 @@ def test_generation_tells_the_agent_about_the_vr_panel_layout(monkeypatch) -> No
 
     context = captured["display_context"]
     assert "VR headset" in context
-    assert "from 18% to 82%" in context
-    assert "never in the center" in context
+    assert "3x3 grid" in context
+    assert "never by you" in context
 
     config["overlay_mode"] = "desktop"
     consume_generator(manager.generate("show fuel", {}))
     assert captured["display_context"] is None
-
-
-def test_vr_panel_geometry_matches_the_rendered_panel() -> None:
-    css = (ROOT_DIR / "ui/src/app/main-view/main-view.component.css").read_text(encoding="utf-8")
-    rule = css.split(".app.vr-panel-layout .runtime-container {", 1)[1].split("}", 1)[0]
-    assert f"left: {actions_genui.VR_PANEL_LEFT_PERCENT}%;" in rule
-    assert f"width: {actions_genui.VR_PANEL_WIDTH_PERCENT}%;" in rule
 
 
 def test_agent_and_reviewer_receive_the_display_context(monkeypatch) -> None:

@@ -2,6 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { Subject } from "rxjs";
 import { BaseMessage, TauriService } from "./tauri.service";
 import { UIService } from "./ui.service";
+import { EMPTY_VR_PANEL_LAYOUT, VrPanelLayout } from "../main-view/vr-panel-layout";
 
 describe("shared desktop and VR navigation", () => {
     let output: Subject<BaseMessage>;
@@ -126,6 +127,37 @@ describe("shared desktop and VR navigation", () => {
         expect(values.at(-1)).toBeTrue();
         output.next({ type: "backend_process_state", timestamp: "", index: 6 });
         expect(values.at(-1)).toBeFalse();
+    });
+
+    it("keeps several panels in slots, moves and closes them, and shares the layout with a new VR window", () => {
+        const layouts: VrPanelLayout[] = [];
+        const values: boolean[] = [];
+        service.vrPanels$.subscribe(layout => layouts.push(layout));
+        service.overlayInterfaceVisible$.subscribe(value => values.push(value));
+        output.next({ type: "running_config", timestamp: "", index: 0,
+            config: { overlay_mode: "vr-full", overlay_vr_full_layout: "panels" } });
+        output.next({ type: "ui", show: "plugin:ship:upgrades", submenu: "session", timestamp: "", index: 1 });
+        output.next({ type: "ui", show: "chat", slot: "left", timestamp: "", index: 2 });
+        output.next({ type: "ui", panel: { operation: "place", tab: "plugin:ship:upgrades", slot: "right" }, timestamp: "", index: 3 });
+        expect(layouts.at(-1)!.panels).toEqual([
+            { tab: "plugin:ship:upgrades", submenu: "session", slot: "right" },
+            { tab: "chat", slot: "left" },
+        ]);
+        expect(values.at(-1)).toBeTrue();
+        receive({ type: "request-current" });
+        expect(channel.postMessage).toHaveBeenCalledWith({ type: "panels", layout: layouts.at(-1)! });
+        output.next({ type: "ui", panel: { operation: "close", tab: "chat" }, timestamp: "", index: 4 });
+        expect(layouts.at(-1)!.panels.map(panel => panel.tab)).toEqual(["plugin:ship:upgrades"]);
+        expect(values.at(-1)).toBeTrue();
+        output.next({ type: "ui", panel: { operation: "close", tab: "plugin:ship:upgrades" }, timestamp: "", index: 5 });
+        expect(values.at(-1)).toBeFalse();
+        output.next({ type: "ui", show: "chat", timestamp: "", index: 6 });
+        output.next({ type: "ui", show: "status", timestamp: "", index: 7 });
+        output.next({ type: "ui", visible: false, timestamp: "", index: 8 });
+        expect(layouts.at(-1)).toEqual(EMPTY_VR_PANEL_LAYOUT);
+        const shared = { panels: [{ tab: "chat", slot: "top" as const }], focused: "chat" };
+        receive({ type: "panels", layout: shared });
+        expect(layouts.at(-1)).toEqual(shared);
     });
 
     it("temporarily reveals the GUI for adjustment and restores the previous hidden state", () => {

@@ -21,10 +21,6 @@ ProjectedStates = dict[str, BaseModel]
 # Default empty skeleton UI code stored in serialized component-collection format
 DEFAULT_UI_CODE = build_default_component_code()
 
-# Central panel geometry, kept in sync with .vr-panel-layout in main-view.component.css
-VR_PANEL_LEFT_PERCENT = 18
-VR_PANEL_WIDTH_PERCENT = 64
-
 VR_READABILITY_GUIDANCE = (
     "The Commander reads it through a VR headset: use large, high-contrast text (at least text-lg for values), "
     "bold short labels, no thin lines or tiny icons, little information per block, and semi-transparent dark "
@@ -40,15 +36,12 @@ def describe_display_context(config: Mapping[str, Any] | None) -> str | None:
     if mode == "vr-full":
         if config.get("overlay_vr_full_layout") != "panels":
             return "The overlay is displayed in a VR headset, in front of the cockpit. " + VR_READABILITY_GUIDANCE
-        right = VR_PANEL_LEFT_PERCENT + VR_PANEL_WIDTH_PERCENT
         return (
-            "The overlay is displayed in a VR headset as a 16:9 window anchored in front of the cockpit. "
-            f"An opaque COVAS:NEXT panel covers the central area from {VR_PANEL_LEFT_PERCENT}% to {right}% of the "
-            "width, over the full height; it shows the tab the Commander asked for and hides anything behind it. "
-            f"Place generated elements only in the left column (0-{VR_PANEL_LEFT_PERCENT}%) and the right column "
-            f"({right}-100%), never in the center. The generated root fills the whole window: honor requested "
-            "corners or edges with fixed positioning (for example 'fixed bottom-4 left-4' for bottom left) and "
-            f"a width of at most {VR_PANEL_LEFT_PERCENT - 1}%. " + VR_READABILITY_GUIDANCE
+            "The overlay is displayed in a VR headset as a wide 16:9 canvas anchored around the cockpit. "
+            "COVAS:NEXT panels (chat, plugin views, ...) open on demand in fixed slots of a 3x3 grid and are drawn "
+            "above the generated layer; they are moved and closed by dedicated instant commands, never by you. "
+            "The generated root fills the whole canvas: honor requested corners or edges with fixed positioning "
+            "(for example 'fixed bottom-4 left-4' for bottom left) and keep elements small. " + VR_READABILITY_GUIDANCE
         )
     if mode in ("vr", "both"):
         anchor = "anchored in front of the cockpit" if config.get("overlay_vr_anchor") == "world" else "following the head"
@@ -351,7 +344,9 @@ def register_genui_actions(
     # GenUI agent tools, while undo is handled here by rolling back the saved DB history.
     actionManager.registerAction(
         'generate_overlay_ui',
-        "Create, customize, or reset the game overlay's layout and displayed information, or undo the latest saved change. Provide either an instruction or undo=true, never both.",
+        "Create, customize, or reset the generated overlay's layout and displayed information, or undo the latest saved change. Provide either an instruction or undo=true, never both. "
+        "Never use it to show, move, hide or close COVAS:NEXT panels or windows such as the chat, the status or plugin views: "
+        "use showUI, placeUIPanel, closeUIPanel or setUIVisibility, which are instant.",
         {
             "type": "object",
             "properties": {

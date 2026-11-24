@@ -228,6 +228,7 @@ function normalizeOverlayOptions(opts = {}) {
       : 0.9,
     vrAnchor: mode === 'vr-full' || opts.vrAnchor === 'world' ? 'world' : 'head',
     vrContent: mode === 'vr-full' ? 'interface' : 'hud',
+    vrLayout: mode === 'vr-full' && opts.vrLayout === 'panels' ? 'panels' : 'window',
     vrGazeZoom: mode === 'vr-full' && reductionFactor > 1,
     vrGazeReductionFactor: reductionFactor,
     vrGazeReducedOpacity: reducedOpacity,
@@ -961,9 +962,11 @@ async function createVrOverlayWindow(opts) {
   }
   const runtimeInfo = compatibility.diagnostics;
 
+  // The panels canvas is wider in the world, so it gets more pixels to keep text sharp.
+  const [width, height] = opts.vrLayout === 'panels' ? [2560, 1440] : [1280, 720];
   const overlayWindow = new BrowserWindow({
-    width: 1280,
-    height: 720,
+    width,
+    height,
     title: overlayWindowTitle,
     show: false,
     frame: false,

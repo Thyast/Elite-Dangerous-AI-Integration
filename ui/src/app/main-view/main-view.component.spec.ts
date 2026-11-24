@@ -17,6 +17,7 @@ import { PolicyService } from "../services/policy.service";
 import { UIMessage, UISectionRequest, UIService } from "../services/ui.service";
 import { PluginUIService } from "../services/plugin-ui.service";
 import { RegisteredUIView } from "../services/plugin-ui";
+import { EMPTY_VR_PANEL_LAYOUT, showVrPanel, VrPanelLayout } from "./vr-panel-layout";
 import { TranslateModule } from "@ngx-translate/core";
 import { SettingsMenuComponent } from "../components/settings-menu/settings-menu.component";
 import { MatTabsModule } from "@angular/material/tabs";
@@ -70,6 +71,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
     let adjusting: BehaviorSubject<boolean>;
     let sectionRequests: Subject<UISectionRequest>;
     let shipInfo: BehaviorSubject<{ ShipIdent: string } | null>;
+    let vrPanels: BehaviorSubject<VrPanelLayout>;
     let navigate: jasmine.Spy;
     let notify: jasmine.Spy;
     let storedShowEvents: string | null;
@@ -89,6 +91,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
         adjusting = new BehaviorSubject(false);
         sectionRequests = new Subject<UISectionRequest>();
         shipInfo = new BehaviorSubject<{ ShipIdent: string } | null>(null);
+        vrPanels = new BehaviorSubject<VrPanelLayout>(EMPTY_VR_PANEL_LAYOUT);
         navigate = jasmine.createSpy("showTab");
         notify = jasmine.createSpy("open");
         routeData.overlayInterface = true;
@@ -116,7 +119,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
                 { provide: UIService, useValue: {
                     changeUI$: messages, showTab: navigate, overlayInterfaceVisible$: visibility,
                     vrAdjustmentActive$: adjusting,
-                    sectionRequests$: sectionRequests,
+                    sectionRequests$: sectionRequests, vrPanels$: vrPanels,
                 } },
                 { provide: PluginUIService, useValue: { views$: views } },
                 { provide: MatSnackBar, useValue: { open: notify } },
@@ -322,7 +325,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
         expect(tauri.createOverlay).toHaveBeenCalledWith(jasmine.objectContaining({
             mode: "vr-full", vrAnchor: "world",
             vrHorizontalOffset: 0, vrVerticalOffset: 0, vrTiltDegrees: 0, vrYawDegrees: 0,
-            vrGazeReductionFactor: 1,
+            vrGazeReductionFactor: 1, vrLayout: "panels", vrSizeMeters: 2.4,
         }));
         component.config.overlay_vr_panel_last = { overlay_vr_size_meters: 1.2 };
         await component.createOverlay();
@@ -361,15 +364,29 @@ describe("full VR interface lifecycle and voice navigation", () => {
         expect(desktop.overlayInterfaceVisible).toBeTrue();
     });
 
-    it("shows only the requested panel in streamlined VR layout, with GenUI around it when allowed", () => {
+    it("renders the requested panels in their slots in streamlined VR layout, with GenUI behind them when allowed", () => {
         const base = { overlay_mode: "vr-full", overlay_vr_full_layout: "panels", overlay_show_hud: false } as Config;
         configs.next(base);
+        views.next([plan]);
         const component = create();
         const root: HTMLElement = fixture.nativeElement;
         expect(component.isPanelLayout).toBeTrue();
         expect(root.querySelector("main")!.classList).toContain("vr-panel-layout");
-        expect(getComputedStyle(root.querySelector(".input-container")!).display).toBe("none");
-        expect(getComputedStyle(root.querySelector(".runtime-container")!).position).toBe("absolute");
+        expect(root.querySelector(".runtime-container")).toBeNull();
+        expect(root.querySelectorAll(".vr-panel").length).toBe(0);
+        let layout = showVrPanel(EMPTY_VR_PANEL_LAYOUT, plan.target, "plan");
+        layout = showVrPanel(layout, "chat", undefined, "left");
+        vrPanels.next(layout);
+        fixture.detectChanges();
+        const panels = Array.from(root.querySelectorAll<HTMLElement>(".vr-panel"));
+        expect(panels.length).toBe(2);
+        expect(panels[0].querySelector("app-plugin-view")).not.toBeNull();
+        expect(panels[0].style.left).toBe("35%");
+        expect(panels[1].querySelector("app-chat-container")).not.toBeNull();
+        expect(panels[1].style.left).toBe("1.5%");
+        expect(panels[1].classList).toContain("focused");
+        expect(getComputedStyle(panels[0]).backgroundColor).toBe("rgba(0, 0, 0, 0.72)");
+        expect(getComputedStyle(panels[0]).boxShadow).toBe("none");
         expect(document.documentElement.classList.contains("vr-panels-window")).toBeTrue();
         expect(root.querySelector(".vr-panel-genui")).toBeNull();
 
@@ -381,7 +398,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
         expect(root.querySelector(".vr-panel-genui")).not.toBeNull();
         expect(root.querySelector<HTMLElement>("main")!.style.display).toBe("none");
         expect(root.querySelector("app-overlay-view")).toBeNull();
-        expect(root.querySelectorAll(".runtime-container").length).toBe(1);
+        expect(root.querySelectorAll(".vr-panel").length).toBe(2);
         visibility.next(true);
         fixture.detectChanges();
         expect(root.querySelector<HTMLElement>("main")!.style.display).not.toBe("none");
