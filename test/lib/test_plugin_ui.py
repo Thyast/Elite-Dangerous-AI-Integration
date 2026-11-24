@@ -132,8 +132,10 @@ def register_upgrade_view(manager, guid='upgrades-guid', title='Am\u00e9lioratio
     ('ferme la fen\u00eatre des plans', ('closeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades'})),
     ('ferme la fen\u00eatre', ('setUIVisibility', {'visible': False})),
     ('masque tout', ('setUIVisibility', {'visible': False})),
+    ('Ferme la fen\u00eatre des plombs.', ('closeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('mets le plan \u00e0 droite', ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'submenu': 'plans', 'slot': 'right'})),
     ('place le chat', None),
-    ('ferme la fen\u00eatre des plombs', None),
+    ('ferme la fen\u00eatre des plongeurs', None),
     ('place une balise \u00e0 gauche', None),
     ('quelle est la progression', None),
 ])

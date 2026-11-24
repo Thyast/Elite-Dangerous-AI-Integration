@@ -215,8 +215,15 @@ def _vr_panel_names() -> dict[str, set[tuple[str, ...]]]:
     return names
 
 
+# Words that speech recognition commonly substitutes for panel names; only tried when the heard name matches nothing.
+_MISHEARD_PANEL_WORDS = {'plombs': 'plans', 'plomb': 'plans', 'plan': 'plans'}
+
+
 def _resolve_panel(subject: str) -> tuple[str, ...] | None:
-    targets = _vr_panel_names().get(subject)
+    names = _vr_panel_names()
+    targets = names.get(subject)
+    if not targets:
+        targets = names.get(' '.join(_MISHEARD_PANEL_WORDS.get(word, word) for word in subject.split()))
     if not targets:
         return None
     if len({target[0] for target in targets}) != 1:

@@ -75,7 +75,8 @@ These commands are recognized locally, without waiting for the language model:
 - **"place les ameliorations a droite"** or **"mets le chat a gauche"** moves a
   panel (`placeUIPanel`); a panel already there swaps places with it.
 - **"ferme le chat"** or **"ferme la fenetre des plans"** closes one panel
-  (`closeUIPanel`); the interface hides when the last one closes.
+  (`closeUIPanel`); the interface hides when the last one closes. Common speech
+  recognition slips such as "plombs" for "plans" are still recognised locally.
 - **"ferme la fenetre"**, **"masque tout"** or **"enleve la fenetre"** closes
   every panel (`setUIVisibility`).
 
