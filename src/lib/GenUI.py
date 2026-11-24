@@ -530,6 +530,7 @@ class GenUIAgent:
         self.max_retries = 3
         self.max_tool_steps = 20
         self.max_review_rejections = 2  # Max times the review can reject before accepting
+        self.display_context: Optional[str] = None
 
     def _call_llm(self, messages: list, tools: Optional[list] = None) -> tuple[str | None, list | None]:
         """
@@ -547,7 +548,7 @@ class GenUIAgent:
         return response, tools
 
     @observe()
-    def iterate_genui(self, current_code: str, state: Dict, instruction: str, state_schema: Optional[Dict] = None):
+    def iterate_genui(self, current_code: str, state: Dict, instruction: str, state_schema: Optional[Dict] = None, display_context: Optional[str] = None):
         """
         Main entry point. Takes instructions and ensures valid output.
         
@@ -556,10 +557,12 @@ class GenUIAgent:
             state: Current game state values (dict)
             instruction: User's instruction for UI generation
             state_schema: Optional schema documentation for the state structure
+            display_context: Optional description of where the overlay is displayed (e.g. VR constraints)
         
         Returns:
             tuple[str, str]: (generated_code, rendered_html)
         """
+        self.display_context = display_context
         # Build the state documentation for the LLM
         if state_schema:
             state_documentation = _build_projection_catalog(state_schema)
@@ -575,7 +578,8 @@ class GenUIAgent:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": (
                 f"Task: {instruction}\n\n"
-                f"{_build_component_catalog(working_components)}\n\n"
+                + (f"DISPLAY CONTEXT:\n{display_context}\n\n" if display_context else "")
+                + f"{_build_component_catalog(working_components)}\n\n"
                 "Use read(), write(), edit(), clear_overlay_ui(), and validate() to update the component collection. "
                 "Start by calling read(component_name='App') unless the task is explicitly to remove helper components first. "
                 "clear_overlay_ui() only deletes helper components and will never delete App. "
@@ -1140,13 +1144,14 @@ class GenUIAgent:
         Returns:
             Dict with keys: approved (bool), reason (str)
         """
+        context_section = f"\n## Display Context\n{self.display_context}\n" if self.display_context else ""
         review_messages: list[dict[str, Any]] = [
             {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
             {"role": "user", "content": f"""Please review this generated UI:
 
 ## Original Instruction
 {instruction}
-
+{context_section}
 ## State Data Used
 {json.dumps(state, indent=2)}
 
@@ -1241,7 +1246,8 @@ def generate_ui_code(
     llm_model: Any = None,
     max_retries: int = 3,
     store_key: str = "default_ui",
-    state_schema: Optional[Dict] = None
+    state_schema: Optional[Dict] = None,
+    display_context: Optional[str] = None
 ) -> tuple[str, str]:
     """
     High-level function to generate UI code.
@@ -1278,7 +1284,7 @@ def generate_ui_code(
     agent.max_retries = max_retries
     agent.validator = get_validator()
     
-    final_code, html_output = yield from agent.iterate_genui(current_code, state, instruction, state_schema)
+    final_code, html_output = yield from agent.iterate_genui(current_code, state, instruction, state_schema, display_context)
     
     # Save to store
     # Simple versioning: increment major version if we could parse it, else 1.0

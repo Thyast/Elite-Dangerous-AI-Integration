@@ -668,6 +668,26 @@
                         </div>
 
                         @if (config.overlay_mode === 'vr-full') {
+                            <mat-form-field class="vr-layout-field">
+                                <mat-label>{{ 'vrInterface.layoutLabel' | translate }}</mat-label>
+                                <mat-select [ngModel]="config.overlay_vr_full_layout ?? 'window'"
+                                            (ngModelChange)="onConfigChange({overlay_vr_full_layout: $event})">
+                                    <mat-option value="window">{{ 'vrInterface.layoutWindow' | translate }}</mat-option>
+                                    <mat-option value="panels">{{ 'vrInterface.layoutPanels' | translate }}</mat-option>
+                                </mat-select>
+                            </mat-form-field>
+                            @if (config.overlay_vr_full_layout === 'panels') {
+                                <p class="vr-control-group">{{ 'vrInterface.layoutPanelsHint' | translate }}</p>
+                                <mat-slide-toggle
+                                    [(ngModel)]="config.overlay_show_hud"
+                                    (ngModelChange)="onConfigChange({overlay_show_hud: $event})">
+                                    Allow Generative UI (HUD)
+                                </mat-slide-toggle>
+                                <span class="generative-ui-warning">
+                                    <mat-icon>warning</mat-icon>
+                                    Warning: Performing UI changes creates noticeable cost!
+                                </span>
+                            }
                             <p class="vr-control-group">
                                 {{ 'vrInterface.inGameSettings' | translate }}
                             </p>

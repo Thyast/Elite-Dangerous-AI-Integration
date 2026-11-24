@@ -2,6 +2,7 @@
 GenUI Actions - LLM-generated UI components for Elite Dangerous overlay
 """
 import json
+from collections.abc import Callable, Mapping
 from typing import Optional, Dict, cast, Any
 
 from pydantic import BaseModel
@@ -19,6 +20,41 @@ ProjectedStates = dict[str, BaseModel]
 
 # Default empty skeleton UI code stored in serialized component-collection format
 DEFAULT_UI_CODE = build_default_component_code()
+
+# Central panel geometry, kept in sync with .vr-panel-layout in main-view.component.css
+VR_PANEL_LEFT_PERCENT = 18
+VR_PANEL_WIDTH_PERCENT = 64
+
+VR_READABILITY_GUIDANCE = (
+    "The Commander reads it through a VR headset: use large, high-contrast text (at least text-lg for values), "
+    "bold short labels, no thin lines or tiny icons, little information per block, and semi-transparent dark "
+    "backgrounds behind text. Leave a small margin from the window edges."
+)
+
+
+def describe_display_context(config: Mapping[str, Any] | None) -> str | None:
+    """Describe where the generated overlay is displayed, for the GenUI agent and its reviewer."""
+    if not config:
+        return None
+    mode = config.get("overlay_mode")
+    if mode == "vr-full":
+        if config.get("overlay_vr_full_layout") != "panels":
+            return "The overlay is displayed in a VR headset, in front of the cockpit. " + VR_READABILITY_GUIDANCE
+        right = VR_PANEL_LEFT_PERCENT + VR_PANEL_WIDTH_PERCENT
+        return (
+            "The overlay is displayed in a VR headset as a 16:9 window anchored in front of the cockpit. "
+            f"An opaque COVAS:NEXT panel covers the central area from {VR_PANEL_LEFT_PERCENT}% to {right}% of the "
+            "width, over the full height; it shows the tab the Commander asked for and hides anything behind it. "
+            f"Place generated elements only in the left column (0-{VR_PANEL_LEFT_PERCENT}%) and the right column "
+            f"({right}-100%), stacked vertically, never in the center. " + VR_READABILITY_GUIDANCE
+        )
+    if mode in ("vr", "both"):
+        anchor = "anchored in front of the cockpit" if config.get("overlay_vr_anchor") == "world" else "following the head"
+        return (
+            f"The overlay is displayed in a VR headset as a 16:9 window {anchor}, layered over the game view. "
+            "Keep the center of the window clear so the Commander can see through it. " + VR_READABILITY_GUIDANCE
+        )
+    return None
 
 
 class GenUIManager:
@@ -45,6 +81,7 @@ class GenUIManager:
         self.llm_model = llm_model
         self.max_retries = max_retries
         self.current_code: str = ""
+        self.get_config: Callable[[], Mapping[str, Any] | None] = lambda: None
         self._store = CodeStore(self.STORE_NAME)
     
     def init(self) -> None:
@@ -73,6 +110,11 @@ class GenUIManager:
             "type": "genui",
             "code": code,
         })
+
+    def resend(self) -> None:
+        """Send the current code again, for overlay windows opened after startup."""
+        if self.current_code:
+            self._send_to_frontend(self.current_code)
     
     def generate(self, instruction: str | None, projected_states: ProjectedStates, undo: bool = False):
         """
@@ -134,7 +176,8 @@ class GenUIManager:
                 llm_model=self.llm_model,
                 max_retries=self.max_retries,
                 store_key=self.STORE_KEY,
-                state_schema=state_schemas
+                state_schema=state_schemas,
+                display_context=describe_display_context(self.get_config()),
             )
             
             # Success - update state and send to frontend

@@ -328,6 +328,37 @@ describe("full VR interface lifecycle and voice navigation", () => {
         expect(desktop.overlayInterfaceVisible).toBeTrue();
     });
 
+    it("shows only the requested panel in streamlined VR layout, with GenUI around it when allowed", () => {
+        const base = { overlay_mode: "vr-full", overlay_vr_full_layout: "panels", overlay_show_hud: false } as Config;
+        configs.next(base);
+        const component = create();
+        const root: HTMLElement = fixture.nativeElement;
+        expect(component.isPanelLayout).toBeTrue();
+        expect(root.querySelector("main")!.classList).toContain("vr-panel-layout");
+        expect(getComputedStyle(root.querySelector(".input-container")!).display).toBe("none");
+        expect(getComputedStyle(root.querySelector(".runtime-container")!).position).toBe("absolute");
+        expect(document.documentElement.classList.contains("vr-panels-window")).toBeTrue();
+        expect(root.querySelector(".vr-panel-genui")).toBeNull();
+
+        configs.next({ ...base, overlay_show_hud: true });
+        fixture.detectChanges();
+        expect(root.querySelector(".vr-panel-genui app-gen-ui-render")).not.toBeNull();
+        visibility.next(false);
+        fixture.detectChanges();
+        expect(root.querySelector(".vr-panel-genui")).not.toBeNull();
+        visibility.next(true);
+
+        configs.next({ ...base, overlay_vr_full_layout: "window", overlay_show_hud: true });
+        fixture.detectChanges();
+        expect(root.querySelector("main")!.classList).not.toContain("vr-panel-layout");
+        expect(root.querySelector(".vr-panel-genui")).toBeNull();
+        expect(document.documentElement.classList.contains("vr-panels-window")).toBeFalse();
+
+        configs.next(base);
+        fixture.destroy();
+        expect(document.documentElement.classList.contains("vr-panels-window")).toBeFalse();
+    });
+
     it("does not create a lightweight overlay if all of its content is disabled", async () => {
         routeData.overlayInterface = false;
         const component = create();

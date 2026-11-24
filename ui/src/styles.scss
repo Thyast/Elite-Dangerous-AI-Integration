@@ -500,6 +500,15 @@ html.overlay-window app-root {
   }
 }
 
+// VR streamlined panels: the window is transparent outside the central panel
+html.vr-panels-window,
+html.vr-panels-window body,
+html.vr-panels-window app-root {
+  background-color: transparent !important;
+  background-image: none !important;
+  overflow: hidden;
+}
+
 .custom-tooltip {
   background: rgba(8, 4, 0, 0.95);
   color: var(--hud-text);

@@ -63,6 +63,7 @@ def parse_plugin_provider(provider: str) -> tuple[str, str] | None:
 
 from lib.actions.Actions import register_actions
 from lib.actions.action_language_packs import load_action_language_packs
+from lib.actions.actions_genui import get_genui_manager
 from lib.ControllerManager import ControllerManager
 from lib.EDKeys import EDKeys
 from lib.Event import (
@@ -473,6 +474,9 @@ class Chat:
             self.vr_adjustment.publish()
         emit_message("system", system=get_system_info())
         emit_message("states", states=projected_states)
+        genui_manager = get_genui_manager()
+        if genui_manager is not None:
+            genui_manager.resend()
         self.plugin_manager.broadcast_plugin_ui()
         self.previous_states = copy.deepcopy(projected_states)
         self._emit_voice_activation(force=True)
@@ -1023,6 +1027,9 @@ class Chat:
         )
 
         self.action_manager.apply_language_aliases(load_action_language_packs())
+        genui_manager = get_genui_manager()
+        if genui_manager is not None:
+            genui_manager.get_config = lambda: self.config
 
         log("info", "Actions ready.")
         show_chat_message("info", "Actions ready.")

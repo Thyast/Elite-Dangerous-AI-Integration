@@ -37,6 +37,7 @@ import { RegisteredUIView } from "../services/plugin-ui";
 import { TranslateModule, TranslateService } from "@ngx-translate/core";
 import { VoiceActivationStatusComponent } from "../components/voice-activation-status/voice-activation-status.component";
 import { OverlayViewComponent } from "../overlay-view/overlay-view.component";
+import { GenUiRenderComponent } from "../components/gen-ui-render/gen-ui-render.component";
 import { UISectionService } from "../services/ui-section.service";
 
 const CHAT_SHOW_EVENTS_KEY = "covas.ui.chat-show-events";
@@ -70,6 +71,7 @@ const CHAT_SHOW_EVENTS_KEY = "covas.ui.chat-show-events";
         TranslateModule,
         VoiceActivationStatusComponent,
         OverlayViewComponent,
+        GenUiRenderComponent,
     ],
     templateUrl: "./main-view.component.html",
     styleUrl: "./main-view.component.css",
@@ -113,6 +115,13 @@ export class MainViewComponent implements OnInit, OnDestroy {
     overlayInterfaceVisible = true;
     get showOverlayChat(): boolean {
         return this.isOverlayInterface && !this.overlayInterfaceVisible;
+    }
+    get isPanelLayout(): boolean {
+        return this.isOverlayInterface && this.config?.overlay_mode === "vr-full"
+            && this.config?.overlay_vr_full_layout === "panels";
+    }
+    get showPanelGenUi(): boolean {
+        return this.isPanelLayout && this.config?.overlay_show_hud === true;
     }
     private configSubscription!: Subscription;
     private inCombatSubscription!: Subscription;
@@ -209,6 +218,9 @@ export class MainViewComponent implements OnInit, OnDestroy {
         this.configSubscription = this.configService.config$.subscribe(
             (config) => {
                 this.config = config ?? undefined;
+                if (this.isOverlayInterface) {
+                    document.documentElement.classList.toggle("vr-panels-window", this.isPanelLayout);
+                }
                 if (
                     !this.isOverlayInterface && this.config && this.config.cn_autostart &&
                     !this.isRunning && !this.hasAutoStarted
@@ -305,7 +317,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
         this.sectionSubscription?.unsubscribe();
         this.vrAdjustmentSubscription?.unsubscribe();
         this.uiVisibilitySubscription?.unsubscribe();
-        if (this.isOverlayInterface) document.documentElement.classList.remove("overlay-window");
+        if (this.isOverlayInterface) document.documentElement.classList.remove("overlay-window", "vr-panels-window");
         this.pluginViewsSubscription?.unsubscribe();
         if (this.systemSubscription) {
             this.systemSubscription.unsubscribe();

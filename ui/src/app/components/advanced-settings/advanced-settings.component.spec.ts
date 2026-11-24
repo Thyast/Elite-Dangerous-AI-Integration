@@ -78,6 +78,12 @@ describe("VR slider configuration updates", () => {
         expect(root.querySelector(".vr-tracking-setup button")).not.toBeNull();
         expect(root.textContent).not.toContain("vrInterface.contentLabel");
         expect(component.vrSettingsRestartRequired).toBeFalse();
+        expect(root.querySelector(".vr-layout-field")).not.toBeNull();
+        expect(root.textContent).not.toContain("vrInterface.layoutPanelsHint");
+        configs.next({ ...initialConfig, overlay_mode: "vr-full", overlay_vr_full_layout: "panels" });
+        fixture.detectChanges();
+        expect(root.textContent).toContain("vrInterface.layoutPanelsHint");
+        expect(component.vrSettingsRestartRequired).toBeFalse();
         configs.next(initialConfig);
         fixture.detectChanges();
         expect(root.querySelector("app-vr-overlay-preview")).not.toBeNull();

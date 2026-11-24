@@ -950,6 +950,7 @@ class Config(TypedDict):
     overlay_vr_anchor: Literal['head', 'world']
     overlay_vr_full_profiles: dict[str, dict[str, float]]
     overlay_vr_full_last: dict[str, float]
+    overlay_vr_full_layout: Literal['window', 'panels']
     overlay_vr_gaze_reduction_factor: float
     overlay_vr_gaze_reduced_opacity: float
     overlay_vr_horizontal_offset: float
@@ -1796,6 +1797,7 @@ def load_config() -> Config:
         "overlay_vr_anchor": "head",
         "overlay_vr_full_profiles": {},
         "overlay_vr_full_last": {},
+        "overlay_vr_full_layout": "window",
         "overlay_vr_gaze_reduction_factor": 1.0,
         "overlay_vr_gaze_reduced_opacity": 0.25,
         "overlay_vr_horizontal_offset": 0.0,
