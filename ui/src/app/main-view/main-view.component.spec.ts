@@ -320,7 +320,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
         };
         await component.createOverlay();
         expect(tauri.createOverlay).toHaveBeenCalledWith(jasmine.objectContaining({
-            mode: "vr-full", vrLayout: "panels", vrAnchor: "world",
+            mode: "vr-full", vrAnchor: "world",
             vrHorizontalOffset: 0, vrVerticalOffset: 0, vrTiltDegrees: 0, vrYawDegrees: 0,
             vrGazeReductionFactor: 1,
         }));

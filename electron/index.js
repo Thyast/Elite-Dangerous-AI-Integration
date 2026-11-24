@@ -227,7 +227,6 @@ function normalizeOverlayOptions(opts = {}) {
       : 0.9,
     vrAnchor: mode === 'vr-full' || opts.vrAnchor === 'world' ? 'world' : 'head',
     vrContent: mode === 'vr-full' ? 'interface' : 'hud',
-    vrLayout: mode === 'vr-full' && opts.vrLayout === 'panels' ? 'panels' : 'window',
     vrGazeZoom: mode === 'vr-full' && reductionFactor > 1,
     vrGazeReductionFactor: reductionFactor,
     vrGazeReducedOpacity: reducedOpacity,
@@ -978,7 +977,7 @@ async function createVrOverlayWindow(opts) {
     },
   });
   overlayWindow.setMenuBarVisibility(false);
-  const placement = getOverlayPlacement(opts.vrAnchor, opts.vrSizeMeters, opts.vrHorizontalOffset, opts.vrVerticalOffset, opts.vrDistanceOffset, opts.vrTiltDegrees, opts.vrYawDegrees, opts.vrLayout === 'panels');
+  const placement = getOverlayPlacement(opts.vrAnchor, opts.vrSizeMeters, opts.vrHorizontalOffset, opts.vrVerticalOffset, opts.vrDistanceOffset, opts.vrTiltDegrees, opts.vrYawDegrees);
   let vrOverlay;
   let gazeZoom;
   let gazeZoomStatus;

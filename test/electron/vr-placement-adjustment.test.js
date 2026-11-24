@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createVrPlacementAdjustment, getOverlayPlacement, handleVrPlacementRequest } from '../../electron/vr-placement-adjustment.js';
 import { isLookingAtOverlay } from '../../electron/vr-gaze-zoom.js';
+import { getSphericalPlacement } from '../../electron/vr-sphere.js';
+
+function assertPlacement(actual, expected) {
+  for (const part of ['position', 'rotation']) {
+    for (const [key, value] of Object.entries(expected[part])) {
+      assert.ok(Math.abs(actual[part][key] - value) < 1e-10, `${part}.${key}: ${actual[part][key]} != ${value}`);
+    }
+  }
+}
+
+function eyeDistance(placement, eye) {
+  return Math.hypot(placement.position.x - eye.x, placement.position.y - eye.y, placement.position.z - eye.z);
+}
+
+const forward = height => ({ position: { x: 0, y: height, z: 0 }, direction: { x: 0, y: 0, z: -1 } });
 
 function harness(overrides = {}, readHeadPose = () => ({
   position: { x: 3, y: 1.7, z: 5 }, direction: { x: -1, y: 0.4, z: 0 },
@@ -48,8 +63,8 @@ const shipProfile = {
     overlay_vr_gaze_reduction_factor: 1, overlay_vr_gaze_reduced_opacity: 0.25,
   };
 
-test('panels stay centered at tracked cockpit height when a neutral ship profile is applied', async () => {
-  const h = harness({ vrLayout: 'panels', vrHorizontalOffset: 0, vrVerticalOffset: 0 });
+test('a neutral ship profile is centered at tracked eye height and moves around the eyes', async () => {
+  const h = harness({ vrHorizontalOffset: 0, vrVerticalOffset: 0 });
   h.adjustment.initializeHeight({
     position: { x: 7, y: 1.75, z: 9 }, direction: { x: 1, y: 0.3, z: 0 },
   });
@@ -65,7 +80,11 @@ test('panels stay centered at tracked cockpit height when a neutral ship profile
   }, h.placement, 1.2));
   h.handle('begin');
   h.handle('move', { axis: 'vertical', delta: 0.1 });
-  assert.ok(Math.abs(h.placement.position.y - 1.85) < 1e-12);
+  const eye = { x: 0, y: 1.75, z: 0 };
+  assert.ok(Math.abs(eyeDistance(h.placement, eye) - 2.3) < 1e-12);
+  assert.ok(h.placement.position.y > 1.75);
+  const { x, y, z } = h.placement.position;
+  assert.ok(isLookingAtOverlay({ position: eye, direction: { x, y: y - 1.75, z } }, h.placement, 1.2));
   h.handle('cancel');
   assert.equal(h.placement.position.y, 1.75);
 });
@@ -75,9 +94,7 @@ test('panels stay centered at tracked cockpit height when a neutral ship profile
     h.adjustment.initializeHeight({ position: { y: 1.8 } });
     const result = await h.handle('apply_profile', { config: shipProfile });
     assert.deepEqual(result, { active: false, config: shipProfile });
-    assert.ok(Math.abs(h.placement.position.y - (1.8 - 0.2 - 720 / 1280 / 2)) < 1e-12);
-    assert.equal(h.placement.position.x, 0);
-    assert.equal(h.placement.position.z, -2.3);
+    assertPlacement(h.placement, getSphericalPlacement(0.5, -0.2, 0.3, 10, -15, forward(1.8)));
     const settings = h.adjustment.getSettings();
     assert.equal(settings.vrSizeMeters, 1.2);
     assert.equal(settings.vrGazeReductionFactor, 1);
@@ -116,7 +133,7 @@ test('panels stay centered at tracked cockpit height when a neutral ship profile
   });
 test('keeps the existing world/head placement and quaternion contract', () => {
   const world = getOverlayPlacement('world', 0.9);
-  assert.deepEqual(world.position, { x: -0.5, y: 1.4 - (720 / 1280) / 2, z: -2 });
+  assert.deepEqual(world.position, { x: 0, y: 1.4, z: -2 });
   const head = getOverlayPlacement('head', 0.9, 0.3, -0.2, 0.4, 30, 40);
   assert.deepEqual(head.position, { x: 0.3, y: -0.2, z: -1.5 });
   const pitch = 30 * Math.PI / 360;
@@ -135,7 +152,7 @@ test('previews movements synchronously and suspends zoom without changing saved 
     assert.deepEqual(h.calls, [['pause', true]]);
     const moved = h.handle('move', { axis: 'vertical', delta: 0.05 });
     assert.equal(moved.config.overlay_vr_vertical_offset, 0.15);
-    assert.ok(Math.abs(h.placement.position.y - h.original.position.y - 0.05) < 1e-12);
+    assertPlacement(h.placement, getOverlayPlacement(vrAnchor, 0.9, 0.2, 0.15, 0, 0, 0));
     assert.equal(h.options.vrVerticalOffset, 0.1);
     assert.equal(h.calls.filter(([kind]) => kind === 'placement').length, 1);
   }
@@ -148,7 +165,7 @@ test('initializes only world height from tracking once, preserving saved offsets
       const settings = h.adjustment.getSettings();
       const pose = { position: { x: 9, y: height, z: -4 }, direction: { x: 1, y: 0.5, z: 0 } };
       assert.equal(h.adjustment.initializeHeight(pose), true);
-      assert.ok(Math.abs(h.placement.position.y - (height + offset - 720 / 1280 / 2)) < 1e-12);
+      assert.ok(Math.abs(h.placement.position.y - (h.original.position.y - 1.4 + height)) < 1e-12);
       assert.equal(h.placement.position.x, h.original.position.x);
       assert.equal(h.placement.position.z, h.original.position.z);
       assert.deepEqual(h.placement.rotation, h.original.rotation);
@@ -183,7 +200,7 @@ test('height initialization waits for tracking and does not interfere with head 
   assert.deepEqual(h.placement, draft);
   h.handle('cancel');
   assert.equal(h.adjustment.initializeHeight({ position: { y: 1.8 } }), true);
-  assert.ok(Math.abs(h.placement.position.y - (1.8 + 0.1 - 720 / 1280 / 2)) < 1e-12);
+  assertPlacement(h.placement, getSphericalPlacement(0.2, 0.1, 0, 0, 0, forward(1.8)));
   for (const y of [NaN, Infinity, '1.8', undefined]) {
     const invalid = harness();
     assert.throws(() => invalid.adjustment.initializeHeight({ position: { y } }), /valid headset height/);
@@ -214,8 +231,9 @@ test('explicit recenter wins over pending height initialization and can still re
   const initialized = harness();
   initialized.adjustment.initializeHeight({ position: { y: 1.2 } });
   await initialized.handle('recenter');
-  assert.ok(Math.abs(initialized.placement.position.y - (1.7 + 0.1 - 720 / 1280 / 2)) < 1e-12);
-  assert.ok(Math.abs(initialized.placement.position.x - 1) < 1e-12);
+  assertPlacement(initialized.placement, getSphericalPlacement(0.2, 0.1, 0, 0, 0, {
+    position: { x: 3, y: 1.7, z: 5 }, direction: { x: -1, y: 0.4, z: 0 },
+  }));
 });
 
 test('cancel restores exact translation/rotation and resumes zoom; commit waits for persistence', () => {
@@ -239,17 +257,19 @@ test('cancel restores exact translation/rotation and resumes zoom; commit waits 
   const confirmed = h.handle('finish');
   assert.equal(confirmed.active, false);
   assert.equal(confirmed.config.overlay_vr_distance_offset, -0.1);
-  assert.equal(h.placement.position.z, -1.9);
+  assertPlacement(h.placement, getOverlayPlacement('world', 0.9, 0.2, 0.1, -0.1, 0, 0));
 });
 
 test('accepts and confirms distance offsets down to -1.5 metres for both anchors', () => {
   for (const vrAnchor of ['head', 'world']) {
-    for (const [offset, headZ, worldZ] of [[-1.5, -0.1, -0.5], [-1, -0.1, -1], [1.5, -2.6, -3.5]]) {
+    for (const [offset, headZ, worldRadius] of [[-1.5, -0.1, 0.5], [-1, -0.1, 1], [1.5, -2.6, 3.5]]) {
       const h = harness({ vrAnchor });
       h.handle('begin');
       const moved = h.handle('move', { axis: 'distance', delta: offset });
       assert.equal(moved.config.overlay_vr_distance_offset, offset);
-      assert.ok(Math.abs(h.placement.position.z - (vrAnchor === 'head' ? headZ : worldZ)) < 1e-12);
+      assert.ok(vrAnchor === 'head'
+        ? Math.abs(h.placement.position.z - headZ) < 1e-12
+        : Math.abs(eyeDistance(h.placement, { x: 0, y: 1.4, z: 0 }) - worldRadius) < 1e-12);
       h.handle('commit');
       const confirmed = h.handle('finish');
       assert.equal(confirmed.config.overlay_vr_distance_offset, offset);
@@ -389,13 +409,9 @@ test('recenters from the current headset position and heading without inheriting
   const h = harness();
   const settings = h.adjustment.getSettings();
   assert.deepEqual(await h.handle('recenter'), { active: false, recentered: true });
-  assert.ok(Math.abs(h.placement.position.x - 1) < 1e-10);
-  assert.ok(Math.abs(h.placement.position.y - (1.7 + 0.1 - 720 / 1280 / 2)) < 1e-10);
-  assert.ok(Math.abs(h.placement.position.z - 5.3) < 1e-10);
-  assert.ok(Math.abs(h.placement.rotation.y - Math.SQRT1_2) < 1e-10);
-  assert.ok(Math.abs(h.placement.rotation.w - Math.SQRT1_2) < 1e-10);
-  assert.equal(h.placement.rotation.x, 0);
-  assert.equal(Math.abs(h.placement.rotation.z), 0);
+  const levelPose = { position: { x: 3, y: 1.7, z: 5 }, direction: { x: -1, y: 0, z: 0 } };
+  assertPlacement(h.placement, getSphericalPlacement(0.2, 0.1, 0, 0, 0, levelPose));
+  assert.ok(Math.abs(eyeDistance(h.placement, levelPose.position) - 2) < 1e-10);
   assert.deepEqual(h.adjustment.getSettings(), settings);
   assert.ok(isLookingAtOverlay({
     position: { x: 3, y: 1.7, z: 5 }, direction: { x: -1, y: 0, z: 0 },
@@ -412,12 +428,14 @@ test('preserves configured rotation and adjusts/cancels relative to the new orig
   await h.handle('recenter');
   assert.equal(h.adjustment.getSettings().vrTiltDegrees, 15);
   const moved = structuredClone(h.placement);
+  const eye = { x: 3, y: 1.7, z: 5 };
   h.handle('move', { axis: 'horizontal', delta: 0.1 });
-  assert.ok(Math.abs(h.placement.position.z - moved.position.z + 0.1) < 1e-10);
+  assert.ok(h.placement.position.z < moved.position.z);
+  assert.ok(Math.abs(eyeDistance(h.placement, eye) - eyeDistance(moved, eye)) < 1e-10);
   h.handle('cancel');
-  assert.ok(Math.abs(h.placement.position.x - 1) < 1e-10);
-  assert.ok(Math.abs(h.placement.position.y - moved.position.y + 0.1) < 1e-10);
-  assert.deepEqual(h.placement.rotation, moved.rotation);
+  assertPlacement(h.placement, getSphericalPlacement(0.2, 0.1, 0, 15, -10, {
+    position: eye, direction: { x: -1, y: 0.4, z: 0 },
+  }));
   assert.deepEqual(h.calls.at(-1), ['pause', false]);
 });
 
@@ -442,7 +460,7 @@ test('tracking failures, invalid headings and native rejection do not change pla
   h.accept();
   h.handle('begin');
   h.handle('move', { axis: 'vertical', delta: 0.1 });
-  assert.equal(h.placement.position.x, h.original.position.x);
+  assert.ok(Math.abs(eyeDistance(h.placement, { x: 0, y: 1.4, z: 0 }) - 2) < 1e-12);
 });
 
 test('a closed overlay or overlapping request cannot apply a late recenter pose', async () => {

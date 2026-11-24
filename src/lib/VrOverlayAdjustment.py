@@ -32,6 +32,54 @@ PROFILE_DEFAULTS = {
 }
 
 
+PLANAR_WINDOW_SHIFT = (0.5, (720 / 1280) / 2)
+
+
+def planar_to_spherical(values: Mapping[str, Any], shift: tuple[float, float] = PLANAR_WINDOW_SHIFT) -> dict[str, Any]:
+    """Convert a legacy planar world placement to the eye-centred spherical model, keeping its pose."""
+    def number(key: str) -> float:
+        value = values.get(key, 0.0)
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+    def clamp(key: str, value: float) -> float:
+        low, high = POSITION_LIMITS[key]
+        return round(min(high, max(low, value)), 4)
+
+    x = number("overlay_vr_horizontal_offset") - shift[0]
+    y = number("overlay_vr_vertical_offset") - shift[1]
+    z = -max(0.1, 2 + number("overlay_vr_distance_offset"))
+    radius = math.sqrt(x * x + y * y + z * z)
+    azimuth = math.atan2(-x, -z)
+    elevation = math.atan2(y, math.hypot(x, z))
+    return {
+        **values,
+        "overlay_vr_horizontal_offset": clamp("overlay_vr_horizontal_offset", -azimuth * radius),
+        "overlay_vr_vertical_offset": clamp("overlay_vr_vertical_offset", elevation * radius),
+        "overlay_vr_distance_offset": clamp("overlay_vr_distance_offset", radius - 2),
+        "overlay_vr_tilt_degrees": clamp("overlay_vr_tilt_degrees", number("overlay_vr_tilt_degrees") - math.degrees(elevation)),
+        "overlay_vr_yaw_degrees": clamp("overlay_vr_yaw_degrees", number("overlay_vr_yaw_degrees") - math.degrees(azimuth)),
+    }
+
+
+def migrate_to_spherical_placement(data: dict[str, Any]) -> None:
+    """Convert world-locked VR placements saved before the spherical model, exactly once."""
+    if data.get("overlay_vr_placement_model") == "spherical":
+        return
+    if data.get("overlay_mode") == "vr-full" or data.get("overlay_vr_anchor") == "world":
+        data.update(planar_to_spherical(data))
+    for prefix, shift in (("overlay_vr_full", PLANAR_WINDOW_SHIFT), ("overlay_vr_panel", (0.0, 0.0))):
+        last = data.get(f"{prefix}_last")
+        if isinstance(last, dict) and last:
+            data[f"{prefix}_last"] = planar_to_spherical(last, shift)
+        profiles = data.get(f"{prefix}_profiles")
+        if isinstance(profiles, dict):
+            data[f"{prefix}_profiles"] = {
+                key: planar_to_spherical(profile, shift) if isinstance(profile, dict) else profile
+                for key, profile in profiles.items()
+            }
+    data["overlay_vr_placement_model"] = "spherical"
+
+
 def validate_profile(values: Any) -> dict[str, float]:
     if not isinstance(values, dict) or set(values) != set(PROFILE_LIMITS) or any(
         isinstance(values[key], bool) or not isinstance(values[key], (int, float))

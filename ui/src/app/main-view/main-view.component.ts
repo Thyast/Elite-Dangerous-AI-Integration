@@ -482,7 +482,6 @@ export class MainViewComponent implements OnInit, OnDestroy {
                 screenId: screenId,
                 mode: this.config?.overlay_mode ?? "desktop",
                 vrContent: full ? "interface" : "hud",
-                vrLayout: panels ? "panels" : "window",
                 vrGazeZoom: full && (settings?.overlay_vr_gaze_reduction_factor ?? 1) > 1,
                 vrGazeReductionFactor: settings?.overlay_vr_gaze_reduction_factor ?? 1,
                 vrGazeReducedOpacity: settings?.overlay_vr_gaze_reduced_opacity ?? 0.25,

@@ -158,7 +158,7 @@ test('initializes late world tracking with zoom disabled and stops reading after
   h.setPose({ position: { x: 100, y: 1.9, z: -20 }, direction: { x: 1, y: 1, z: 0 } });
   h.tick();
   assert.equal(result.getState().status, 'active');
-  assert.ok(Math.abs(h.placement.position.y - (1.9 - 0.3 - 720 / 1280 / 2)) < 1e-12);
+  assert.ok(Math.abs(h.placement.position.y - (h.original.position.y - 1.4 + 1.9)) < 1e-12);
   assert.equal(h.placement.position.x, h.original.position.x);
   assert.equal(h.placement.position.z, h.original.position.z);
   assert.deepEqual(h.placement.rotation, h.original.rotation);

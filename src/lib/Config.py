@@ -13,6 +13,7 @@ from .HudColorMatrix import HudColorMatrix
 from .Logger import log, show_chat_message
 from .UI import emit_message
 from .VoiceActivation import voice_config_error
+from .VrOverlayAdjustment import migrate_to_spherical_placement
 
 # List of game events categorized (legacy boolean defaults)
 game_events = {
@@ -953,6 +954,7 @@ class Config(TypedDict):
     overlay_vr_panel_profiles: dict[str, dict[str, float]]
     overlay_vr_panel_last: dict[str, float]
     overlay_vr_full_layout: Literal['window', 'panels']
+    overlay_vr_placement_model: Literal['spherical']
     overlay_vr_gaze_reduction_factor: float
     overlay_vr_gaze_reduced_opacity: float
     overlay_vr_horizontal_offset: float
@@ -1631,6 +1633,8 @@ def migrate(data: dict) -> dict:
     for key in LEGACY_PROVIDER_SETTING_KEYS:
         data.pop(key, None)
 
+    migrate_to_spherical_placement(data)
+
     data.setdefault('overlay_standalone_transparent', True)
     data.setdefault('overlay_standalone_background_color', '#000000')
 
@@ -1803,6 +1807,7 @@ def load_config() -> Config:
         "overlay_vr_panel_profiles": {},
         "overlay_vr_panel_last": {},
         "overlay_vr_full_layout": "window",
+        "overlay_vr_placement_model": "spherical",
         "overlay_vr_gaze_reduction_factor": 1.0,
         "overlay_vr_gaze_reduced_opacity": 0.25,
         "overlay_vr_horizontal_offset": 0.0,

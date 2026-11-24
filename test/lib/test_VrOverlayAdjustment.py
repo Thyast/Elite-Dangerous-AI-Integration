@@ -1,5 +1,6 @@
 import ast
 import copy
+import math
 from collections.abc import Mapping
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 
-from lib.VrOverlayAdjustment import PROFILE_DEFAULTS, POSITION_LIMITS, VrOverlayAdjustment, is_adjustment_request, normalize_command, opacity_request, parse_movement, reduction_request, ship_profile_key
+from lib.VrOverlayAdjustment import PROFILE_DEFAULTS, POSITION_LIMITS, VrOverlayAdjustment, is_adjustment_request, migrate_to_spherical_placement, normalize_command, opacity_request, parse_movement, planar_to_spherical, reduction_request, ship_profile_key
 
 
 @pytest.mark.parametrize("text", [
@@ -868,3 +869,52 @@ def test_invalid_opacity_acknowledgement_is_reported_without_saving():
     h.respond(reduced_opacity=5, previous_opacity=0.25)
     assert not h.saves
     assert h.replies[-1][1]
+
+
+def _planar_pose(values, shift, eye=1.4):
+    h, v, d, tilt, yaw = values
+    x, y, z = h - shift[0], eye + v - shift[1], -(2 + d)
+    yaw_r, tilt_r = math.radians(yaw), math.radians(tilt)
+    normal = (math.sin(yaw_r) * math.cos(tilt_r), -math.sin(tilt_r), math.cos(yaw_r) * math.cos(tilt_r))
+    return (x, y, z), normal
+
+
+def _spherical_pose(values, eye=1.4):
+    h, v, d, tilt, yaw = values
+    r = max(0.1, 2 + d)
+    az, el = -h / r, v / r
+    position = (-r * math.cos(el) * math.sin(az), eye + r * math.sin(el), -r * math.cos(el) * math.cos(az))
+    yaw_r, tilt_r = az + math.radians(yaw), el + math.radians(tilt)
+    normal = (math.sin(yaw_r) * math.cos(tilt_r), -math.sin(tilt_r), math.cos(yaw_r) * math.cos(tilt_r))
+    return position, normal
+
+
+def test_planar_profile_conversion_preserves_the_window_pose():
+    keys = ("overlay_vr_horizontal_offset", "overlay_vr_vertical_offset", "overlay_vr_distance_offset",
+            "overlay_vr_tilt_degrees", "overlay_vr_yaw_degrees")
+    planar = (-0.15, -0.55, -0.84, -35.0, 25.0)
+    result = planar_to_spherical({**dict(zip(keys, planar)), "overlay_vr_size_meters": 1.1})
+    assert result["overlay_vr_size_meters"] == 1.1
+    converted = tuple(result[key] for key in keys)
+    assert converted == pytest.approx((-0.8009, -0.8761, -0.4319, -2.9888, -4.2639), abs=1e-4)
+    for expected, actual in zip(_planar_pose(planar, (0.5, 0.28125)), _spherical_pose(converted)):
+        assert actual == pytest.approx(expected, abs=2e-3)
+
+
+def test_spherical_migration_converts_full_and_panel_profiles_once():
+    full = {"overlay_vr_horizontal_offset": 0.5, "overlay_vr_vertical_offset": 0.28125,
+            "overlay_vr_distance_offset": 0.0, "overlay_vr_tilt_degrees": 0.0, "overlay_vr_yaw_degrees": 0.0}
+    panel = {**full, "overlay_vr_horizontal_offset": 0.0, "overlay_vr_vertical_offset": 0.0}
+    data = {"overlay_mode": "vr", "overlay_vr_anchor": "head", "overlay_vr_horizontal_offset": 0.3,
+            "overlay_vr_full_last": dict(full), "overlay_vr_full_profiles": {"L": dict(full)},
+            "overlay_vr_panel_last": dict(panel), "overlay_vr_panel_profiles": {"S": dict(panel)}}
+    migrate_to_spherical_placement(data)
+    centered = {**full, "overlay_vr_horizontal_offset": 0.0, "overlay_vr_vertical_offset": 0.0}
+    for converted in (data["overlay_vr_full_last"], data["overlay_vr_full_profiles"]["L"],
+                      data["overlay_vr_panel_last"], data["overlay_vr_panel_profiles"]["S"]):
+        assert converted == pytest.approx(centered)
+    assert data["overlay_vr_horizontal_offset"] == 0.3
+    assert data["overlay_vr_placement_model"] == "spherical"
+    snapshot = copy.deepcopy(data)
+    migrate_to_spherical_placement(data)
+    assert data == snapshot

@@ -1,4 +1,5 @@
 import { validateReducedOpacity } from './vr-gaze-zoom.js';
+import { getSphericalPlacement, quaternionFromYawPitch } from './vr-sphere.js';
 
 const fields = {
   horizontal: ['vrHorizontalOffset', 'overlay_vr_horizontal_offset', -2, 2],
@@ -15,55 +16,14 @@ const profileFields = {
   overlay_vr_gaze_reduced_opacity: ['vrGazeReducedOpacity', 0.1, 1],
 };
 
-export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0, origin = null, centered = false) {
-  const halfPitch = tiltDegrees * Math.PI / 360;
-  const halfYaw = yawDegrees * Math.PI / 360;
-  const rotation = {
-    x: Math.cos(halfYaw) * Math.sin(halfPitch),
-    y: Math.sin(halfYaw) * Math.cos(halfPitch),
-    z: -Math.sin(halfYaw) * Math.sin(halfPitch),
-    w: Math.cos(halfYaw) * Math.cos(halfPitch),
-  };
+export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0, origin = null) {
   if (vrAnchor === 'world') {
-    if (origin) {
-      const { position, direction } = origin;
-      if (![position?.x, position?.y, position?.z, direction?.x, direction?.y, direction?.z].every(Number.isFinite)
-          || Math.hypot(direction.x, direction.z) < 1e-6) {
-        throw new Error('A valid forward-facing headset pose is required to recenter COVAS.');
-      }
-      // Preserve the horizon and configured tilt; only the headset's heading defines the new forward axis.
-      const yaw = Math.atan2(-direction.x, -direction.z);
-      const sin = Math.sin(yaw);
-      const cos = Math.cos(yaw);
-      const localX = horizontalOffset - (centered ? 0 : 0.5);
-      const localZ = -Math.max(0.1, 2 + distanceOffset);
-      const qy = Math.sin(yaw / 2);
-      const qw = Math.cos(yaw / 2);
-      return {
-        mode: 'world',
-        position: {
-          x: position.x + cos * localX + sin * localZ,
-          y: position.y + verticalOffset - (centered ? 0 : (720 / 1280) / 2),
-          z: position.z - sin * localX + cos * localZ,
-        },
-        rotation: {
-          x: qw * rotation.x + qy * rotation.z,
-          y: qw * rotation.y + qy * rotation.w,
-          z: qw * rotation.z - qy * rotation.x,
-          w: qw * rotation.w - qy * rotation.y,
-        },
-      };
-    }
-    return {
-      mode: 'world',
-      position: { x: horizontalOffset - (centered ? 0 : 0.5), y: 1.4 + verticalOffset - (centered ? 0 : (720 / 1280) / 2), z: -Math.max(0.1, 2 + distanceOffset) },
-      rotation,
-    };
+    return getSphericalPlacement(horizontalOffset, verticalOffset, distanceOffset, tiltDegrees, yawDegrees, origin);
   }
   return {
     mode: 'head',
     position: { x: horizontalOffset, y: verticalOffset, z: -Math.max(0.1, 1.1 + distanceOffset) },
-    rotation,
+    rotation: quaternionFromYawPitch(yawDegrees, tiltDegrees),
   };
 }
 
@@ -84,7 +44,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
   function apply(next, nextOrigin = origin) {
     const nextPlacement = getOverlayPlacement(
       next.vrAnchor, next.vrSizeMeters, next.vrHorizontalOffset, next.vrVerticalOffset,
-      next.vrDistanceOffset, next.vrTiltDegrees, next.vrYawDegrees, nextOrigin, next.vrLayout === 'panels',
+      next.vrDistanceOffset, next.vrTiltDegrees, next.vrYawDegrees, nextOrigin,
     );
     if (!controller.setPlacement(nextPlacement)) {
       throw new Error('The VR runtime rejected the window placement.');

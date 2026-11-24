@@ -70,6 +70,15 @@ An independently enabled Generative UI HUD remains available.
 Panels use their own per-ship placement profiles, initially centered and separate
 from the full window's saved position, rotation and adaptive sizing.
 
+World-locked VR windows (full window and panels) are placed on a sphere centered
+on your eyes whose axes stay fixed to the cockpit. Horizontal and vertical offsets
+are arcs along that sphere, the distance offset changes its radius, and each window
+stays tangent to it, so moving it left, right, up or down keeps it facing you at the
+same distance. Tilt and yaw are corrections relative to that facing orientation.
+Positions saved with the earlier flat-plane model are converted once, keeping
+the same pose. Curvature is not applied automatically: the OpenXR API layer
+renders a single flat quad.
+
 `setUISectionExpanded` expands (`expanded=true`) or collapses (`expanded=false`)
 a section in the active subtab. Supply exactly one `name` or a one-based `index`.
 For example: **"affiche la progression de l'amelioration du vaisseau"**, then

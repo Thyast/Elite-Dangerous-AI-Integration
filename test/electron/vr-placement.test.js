@@ -39,14 +39,6 @@ test('HUD options retain HUD content and do not enable adaptive sizing', () => {
   }
 });
 
-test('panel layout is passed only to the full VR window and has a centered world placement', () => {
-  assert.equal(normalizeOverlayOptions({ mode: 'vr-full', vrLayout: 'panels' }).vrLayout, 'panels');
-  assert.equal(normalizeOverlayOptions({ mode: 'vr', vrLayout: 'panels' }).vrLayout, 'window');
-  const placement = getOverlayPlacement('world', 0.9, 0, 0, 0, 0, 0, true);
-  assert.deepEqual(placement.position, { x: 0, y: 1.4, z: -2 });
-  assert.deepEqual(placement.rotation, { x: 0, y: 0, z: -0, w: 1 });
-});
-
 const placementKeys = [
   'vrHorizontalOffset',
   'vrVerticalOffset',
@@ -93,13 +85,18 @@ test('both anchors honor manually configured positions and angles outside UI lim
   for (const anchor of ['head', 'world']) {
     const placement = getOverlayPlacement(anchor, 0.9, opts.vrHorizontalOffset, opts.vrVerticalOffset,
       opts.vrDistanceOffset, opts.vrTiltDegrees, opts.vrYawDegrees);
-    assert.equal(placement.position.x, anchor === 'world' ? 11.5 : 12);
-    assert.equal(placement.position.y, anchor === 'world' ? 1.4 - 8 - (720 / 1280) / 2 : -8);
-    assert.equal(placement.position.z, anchor === 'world' ? -22 : -21.1);
-    assert.ok(Math.abs(placement.rotation.x) < 1e-12);
-    assert.ok(Math.abs(placement.rotation.y) < 1e-12);
-    assert.equal(placement.rotation.z, -1);
-    assert.ok(Math.abs(placement.rotation.w) < 1e-12);
+    assert.ok(Object.values(placement.position).every(Number.isFinite));
+    assert.ok(Object.values(placement.rotation).every(Number.isFinite));
+    if (anchor === 'head') {
+      assert.deepEqual(placement.position, { x: 12, y: -8, z: -21.1 });
+      assert.ok(Math.abs(placement.rotation.x) < 1e-12);
+      assert.ok(Math.abs(placement.rotation.y) < 1e-12);
+      assert.equal(placement.rotation.z, -1);
+      assert.ok(Math.abs(placement.rotation.w) < 1e-12);
+    } else {
+      const { x, y, z } = placement.position;
+      assert.ok(Math.abs(Math.hypot(x, y - 1.4, z) - 22) < 1e-9);
+    }
   }
 });
 
