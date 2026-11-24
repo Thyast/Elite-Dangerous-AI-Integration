@@ -138,8 +138,9 @@ export function createVrGazeZoom({
           logger.info('VR gaze zoom resumed: headset tracking recovered.');
           trackingLost = false;
         }
+        const hitWidth = sizeMeters * scale * (focused ? 1.08 : 1);
         const looking = isLookingAtOverlay(
-          pose, placement, sizeMeters * scale * (focused ? 1.08 : 1), curvature,
+          pose, placement, hitWidth, controller.curvatureForWidth?.(hitWidth) ?? curvature,
         );
         if (looking === focused) {
           candidateSince = null;

@@ -76,8 +76,14 @@ are arcs along that sphere, the distance offset changes its radius, and each win
 stays tangent to it, so moving it left, right, up or down keeps it facing you at the
 same distance. Tilt and yaw are corrections relative to that facing orientation.
 Positions saved with the earlier flat-plane model are converted once, keeping
-the same pose. Curvature is not applied automatically: the OpenXR API layer
-renders a single flat quad.
+the same pose.
+
+When the runtime supports curved windows (SteamVR/OpenVR, or direct OpenXR with
+cylinder layers), world-locked windows are also curved automatically around your
+eyes: the curvature follows the window width, its distance and adaptive gaze
+sizing, and a manual curvature request is ignored. In OpenXR application
+integration mode (the API layer injected into the game), windows stay flat; the
+log explains why. Tangent placement still keeps them facing you.
 
 `setUISectionExpanded` expands (`expanded=true`) or collapses (`expanded=false`)
 a section in the active subtab. Supply exactly one `name` or a one-based `index`.

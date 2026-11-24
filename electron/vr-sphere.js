@@ -12,13 +12,17 @@ export function quaternionFromYawPitch(yawDegrees = 0, pitchDegrees = 0) {
   };
 }
 
+export function sphereRadius(distanceOffset = 0) {
+  return Math.max(0.1, BASE_RADIUS + distanceOffset);
+}
+
 /**
  * World-locked placement on a sphere centred on the eyes, with axes fixed to the cockpit.
  * Horizontal/vertical offsets are arc lengths (metres) along the sphere, the distance offset
  * changes its radius, and tilt/yaw are corrections relative to a window facing the eyes.
  */
 export function getSphericalPlacement(horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0, origin = null) {
-  const radius = Math.max(0.1, BASE_RADIUS + distanceOffset);
+  const radius = sphereRadius(distanceOffset);
   const azimuth = -horizontalOffset / radius;
   const elevation = verticalOffset / radius;
   const local = {

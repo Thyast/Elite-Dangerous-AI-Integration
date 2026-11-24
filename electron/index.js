@@ -17,6 +17,7 @@ import { validateReducedOpacity } from './vr-gaze-zoom.js';
 import { createVrPlacementAdjustment, handleVrPlacementRequest } from './vr-placement-adjustment.js';
 import { describeVrStatus } from './vr-status.js';
 import { getOverlayPlacement, normalizeVrPlacementOptions } from './vr-placement.js';
+import { createEyeCenteredCurvature, initialEyeCenteredCurvature } from './vr-eye-curvature.js';
 import { createGameProbe } from './vr-game-probe.js';
 import { assessRestart, buildVrDiagnostics, createFrameHealthTracker, createSceneTracker } from './vr-diagnostics.js';
 import {
@@ -978,7 +979,9 @@ async function createVrOverlayWindow(opts) {
   });
   overlayWindow.setMenuBarVisibility(false);
   const placement = getOverlayPlacement(opts.vrAnchor, opts.vrSizeMeters, opts.vrHorizontalOffset, opts.vrVerticalOffset, opts.vrDistanceOffset, opts.vrTiltDegrees, opts.vrYawDegrees);
+  const autoCurvature = opts.vrAnchor === 'world' && compatibility.features?.curvature !== 'unsupported';
   let vrOverlay;
+  let rawVrOverlay;
   let gazeZoom;
   let gazeZoomStatus;
   try {
@@ -986,14 +989,26 @@ async function createVrOverlayWindow(opts) {
       ? `${config.overlay}/interface`
       : config.overlay);
 
-    vrOverlay = await VROverlay.openWindow(overlayWindow, {
+    rawVrOverlay = await VROverlay.openWindow(overlayWindow, {
       name: 'COVAS_NEXT_Overlay',
       frameRate: 60,
       sizeMeters: opts.vrSizeMeters,
-      curvature: opts.vrCurvature,
+      curvature: initialEyeCenteredCurvature(autoCurvature, opts.vrSizeMeters, opts.vrDistanceOffset, opts.vrCurvature),
       visible: true,
       placement,
     });
+
+    if (rawVrOverlay && opts.vrAnchor === 'world') {
+      vrOverlay = createEyeCenteredCurvature(rawVrOverlay, {
+        enabled: autoCurvature, sizeMeters: opts.vrSizeMeters, distanceOffset: opts.vrDistanceOffset, logger,
+        unsupportedReason: `${compatibility.backendLabel ?? 'This VR backend'} only displays flat windows.`,
+      });
+      const curvatureState = vrOverlay.getCurvatureState();
+      if (curvatureState.status === 'automatic') logger.info('VR window curved around the eyes automatically.');
+      else logger.warn(`VR window stays flat: ${curvatureState.message}`);
+    } else {
+      vrOverlay = rawVrOverlay;
+    }
 
     if (!vrOverlay) {
       const refreshedCompatibility = await VROverlay.getCompatibilityReport();
@@ -1028,7 +1043,7 @@ async function createVrOverlayWindow(opts) {
       logger.error({ err: cleanupError }, 'Failed to close VR gaze zoom during initialization.');
     }
     try {
-      vrOverlay?.destroy();
+      (vrOverlay ?? rawVrOverlay)?.destroy();
     } catch (cleanupError) {
       logger.error({ err: cleanupError }, 'Failed to clean up VR overlay initialization.');
     }
@@ -1068,6 +1083,7 @@ async function createVrOverlayWindow(opts) {
     gazeZoomStatus,
     getGazeState: () => gazeZoom?.getState() ?? gazeZoomStatus,
     getHeightState: heightInitialization.getState,
+    getCurvatureState: () => vrOverlay.getCurvatureState?.() ?? { status: 'disabled' },
     placementAdjustment,
     nativeControllers: [placementAdjustment, heightInitialization, ...(gazeZoom ? [gazeZoom] : [])],
     runtimeInfo,
@@ -1157,6 +1173,7 @@ async function createManagedOverlay(opts) {
       gazeZoomStatus: vrOverlay.gazeZoomStatus,
       getGazeState: vrOverlay.getGazeState,
       getHeightState: vrOverlay.getHeightState,
+      getCurvatureState: vrOverlay.getCurvatureState,
       nativeControllers: [...vrOverlay.nativeControllers, desktopOverlay.nativeController],
       runtimeInfo: vrOverlay.runtimeInfo,
       cleanedUp: false,
@@ -1547,6 +1564,7 @@ app.whenReady().then(async ()=>{
     return {
       gazeZoom: floatingOverlay.getGazeState?.() ?? floatingOverlay.gazeZoomStatus ?? { status: 'disabled' },
       heightInitialization: floatingOverlay.getHeightState?.() ?? { status: 'disabled' },
+      curvature: floatingOverlay.getCurvatureState?.() ?? { status: 'disabled' },
     };
   });
   ipcMain.handle('destroy_floating_overlay', async (event) => {

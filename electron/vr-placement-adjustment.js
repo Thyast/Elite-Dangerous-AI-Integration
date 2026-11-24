@@ -1,5 +1,5 @@
 import { validateReducedOpacity } from './vr-gaze-zoom.js';
-import { getSphericalPlacement, quaternionFromYawPitch } from './vr-sphere.js';
+import { getSphericalPlacement, quaternionFromYawPitch, sphereRadius } from './vr-sphere.js';
 
 const fields = {
   horizontal: ['vrHorizontalOffset', 'overlay_vr_horizontal_offset', -2, 2],
@@ -49,6 +49,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
     if (!controller.setPlacement(nextPlacement)) {
       throw new Error('The VR runtime rejected the window placement.');
     }
+    if (next.vrAnchor === 'world') controller.setEyeRadius?.(sphereRadius(next.vrDistanceOffset));
     Object.assign(placement, nextPlacement);
     current = next;
     origin = nextOrigin;
