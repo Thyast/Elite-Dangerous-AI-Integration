@@ -82,7 +82,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
     beforeEach(async () => {
         storedShowEvents = localStorage.getItem("covas.ui.chat-show-events");
         localStorage.removeItem("covas.ui.chat-show-events");
-        configs = new BehaviorSubject<Config | null>(null);
+        configs = new BehaviorSubject<Config | null>({ overlay_mode: "vr-full" } as Config);
         views = new BehaviorSubject<RegisteredUIView[]>([]);
         messages = new BehaviorSubject<UIMessage | null>(null);
         visibility = new BehaviorSubject(true);
@@ -147,6 +147,15 @@ describe("full VR interface lifecycle and voice navigation", () => {
         expect(tauri.runExe).not.toHaveBeenCalled();
         expect(tauri.checkForUpdates).not.toHaveBeenCalled();
         expect(tauri.send_command).toHaveBeenCalledOnceWith(jasmine.objectContaining({ type: "init_overlay" }));
+    });
+
+    it("renders no window or transient chat before its initial configuration arrives", () => {
+        configs.next(null);
+        create();
+        const root: HTMLElement = fixture.nativeElement;
+        expect(root.querySelector<HTMLElement>("main")!.style.display).toBe("none");
+        expect(root.querySelector("app-overlay-view")).toBeNull();
+        expect(document.documentElement.classList.contains("overlay-window")).toBeTrue();
     });
 
     it("passes offline plugin panels to the settings tabs instead of rendering them below settings", () => {
@@ -296,6 +305,30 @@ describe("full VR interface lifecycle and voice navigation", () => {
         }));
     });
 
+    it("starts panels with their own centered settings, not the saved full-window position", async () => {
+        routeData.overlayInterface = false;
+        const component = create();
+        component.config = {
+            ...component.config!,
+            overlay_mode: "vr-full", overlay_vr_full_layout: "panels",
+            overlay_vr_horizontal_offset: -0.15, overlay_vr_vertical_offset: -1.1,
+            overlay_vr_full_last: {
+                overlay_vr_horizontal_offset: -0.15, overlay_vr_vertical_offset: -0.55,
+                overlay_vr_tilt_degrees: -35, overlay_vr_yaw_degrees: 25,
+                overlay_vr_gaze_reduction_factor: 8,
+            },
+        };
+        await component.createOverlay();
+        expect(tauri.createOverlay).toHaveBeenCalledWith(jasmine.objectContaining({
+            mode: "vr-full", vrLayout: "panels", vrAnchor: "world",
+            vrHorizontalOffset: 0, vrVerticalOffset: 0, vrTiltDegrees: 0, vrYawDegrees: 0,
+            vrGazeReductionFactor: 1,
+        }));
+        component.config.overlay_vr_panel_last = { overlay_vr_size_meters: 1.2 };
+        await component.createOverlay();
+        expect(tauri.createOverlay.calls.mostRecent().args[0].vrSizeMeters).toBe(1.2);
+    });
+
     it("hides only the VR GUI and restores its selected plugin tab without restarting", () => {
         const component = create();
         views.next([plan]);
@@ -346,7 +379,13 @@ describe("full VR interface lifecycle and voice navigation", () => {
         visibility.next(false);
         fixture.detectChanges();
         expect(root.querySelector(".vr-panel-genui")).not.toBeNull();
+        expect(root.querySelector<HTMLElement>("main")!.style.display).toBe("none");
+        expect(root.querySelector("app-overlay-view")).toBeNull();
+        expect(root.querySelectorAll(".runtime-container").length).toBe(1);
         visibility.next(true);
+        fixture.detectChanges();
+        expect(root.querySelector<HTMLElement>("main")!.style.display).not.toBe("none");
+        expect(root.querySelector("app-overlay-view")).toBeNull();
 
         configs.next({ ...base, overlay_vr_full_layout: "window", overlay_show_hud: true });
         fixture.detectChanges();

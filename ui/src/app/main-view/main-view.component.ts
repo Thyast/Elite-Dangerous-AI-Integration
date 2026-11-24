@@ -114,7 +114,10 @@ export class MainViewComponent implements OnInit, OnDestroy {
     }
     overlayInterfaceVisible = true;
     get showOverlayChat(): boolean {
-        return this.isOverlayInterface && !this.overlayInterfaceVisible;
+        return this.isOverlayInterface && !!this.config && !this.isPanelLayout && !this.overlayInterfaceVisible;
+    }
+    get hideOverlayInterface(): boolean {
+        return this.isOverlayInterface && (!this.config || !this.overlayInterfaceVisible);
     }
     get isPanelLayout(): boolean {
         return this.isOverlayInterface && this.config?.overlay_mode === "vr-full"
@@ -200,7 +203,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
             });
             this.uiVisibilitySubscription = this.uiService.overlayInterfaceVisible$.subscribe(visible => {
                 this.overlayInterfaceVisible = visible;
-                document.documentElement.classList.toggle("overlay-window", !visible);
+                document.documentElement.classList.toggle("overlay-window", this.hideOverlayInterface);
             });
         }
         this.pluginViewsSubscription = this.pluginUI.views$.subscribe(views => {
@@ -220,6 +223,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
                 this.config = config ?? undefined;
                 if (this.isOverlayInterface) {
                     document.documentElement.classList.toggle("vr-panels-window", this.isPanelLayout);
+                    document.documentElement.classList.toggle("overlay-window", this.hideOverlayInterface);
                 }
                 if (
                     !this.isOverlayInterface && this.config && this.config.cn_autostart &&
@@ -469,13 +473,16 @@ export class MainViewComponent implements OnInit, OnDestroy {
 
             const screenId = this.config?.overlay_screen_id ?? -1; // -1 for primary screen
             const full = this.config?.overlay_mode === "vr-full";
-            const settings = full ? { ...this.config, ...this.config?.overlay_vr_full_last } : this.config;
+            const panels = full && this.config?.overlay_vr_full_layout === "panels";
+            const settings = panels ? this.config?.overlay_vr_panel_last
+                : full ? { ...this.config, ...this.config?.overlay_vr_full_last } : this.config;
 
             const result = await this.tauri.createOverlay({
                 alwaysOnTop: true,
                 screenId: screenId,
                 mode: this.config?.overlay_mode ?? "desktop",
                 vrContent: full ? "interface" : "hud",
+                vrLayout: panels ? "panels" : "window",
                 vrGazeZoom: full && (settings?.overlay_vr_gaze_reduction_factor ?? 1) > 1,
                 vrGazeReductionFactor: settings?.overlay_vr_gaze_reduction_factor ?? 1,
                 vrGazeReducedOpacity: settings?.overlay_vr_gaze_reduced_opacity ?? 0.25,

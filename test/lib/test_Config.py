@@ -255,6 +255,19 @@ def test_character_voice_settings_survive_default_merge() -> None:
     assert merged["tts_voice_settings"] == provider_settings
 
 
+def test_panel_ship_profiles_survive_config_merge_without_changing_full_window_profiles() -> None:
+    panel = {"size:S": {"overlay_vr_vertical_offset": 0.1}}
+    full = {"size:S": {"overlay_vr_vertical_offset": -0.55}}
+    merged = ConfigModule.merge_config_data(
+        {"overlay_vr_panel_profiles": {}, "overlay_vr_panel_last": {}, "overlay_vr_full_profiles": {}},
+        {"overlay_vr_panel_profiles": panel, "overlay_vr_panel_last": panel["size:S"],
+         "overlay_vr_full_profiles": full},
+    )
+    assert merged["overlay_vr_panel_profiles"] == panel
+    assert merged["overlay_vr_panel_last"] == panel["size:S"]
+    assert merged["overlay_vr_full_profiles"] == full
+
+
 def test_provider_migration_preserves_third_party_settings() -> None:
     third_party = {"token": "value", "nested": {"enabled": True}}
     migrated = migrate({

@@ -137,6 +137,26 @@ def full_harness():
     return h
 
 
+def test_panels_start_centered_without_inheriting_full_window_profiles_and_save_separately():
+    h = full_harness()
+    full_profile = {**PROFILE_DEFAULTS, "overlay_vr_horizontal_offset": -0.15,
+                    "overlay_vr_vertical_offset": -0.55, "overlay_vr_tilt_degrees": -35,
+                    "overlay_vr_yaw_degrees": 25, "overlay_vr_gaze_reduction_factor": 8}
+    h.config.update(full_profile)
+    h.config.update(overlay_vr_full_layout="panels", overlay_vr_full_last=full_profile,
+                    overlay_vr_full_profiles={"size:S": dict(full_profile)})
+    assert h.control.settings() == PROFILE_DEFAULTS
+    assert apply_ship(h, "S") == PROFILE_DEFAULTS
+    h.control.persist({"overlay_vr_size_meters": 1.1})
+    panel_profile = {**PROFILE_DEFAULTS, "overlay_vr_size_meters": 1.1}
+    assert h.config["overlay_vr_panel_last"] == panel_profile
+    assert h.config["overlay_vr_panel_profiles"] == {"size:S": panel_profile}
+    assert h.config["overlay_vr_full_last"] == full_profile
+    assert h.config["overlay_vr_full_profiles"] == {"size:S": full_profile}
+    assert apply_ship(h, "M") == panel_profile
+    h.config["overlay_vr_panel_last"] = dict(PROFILE_DEFAULTS)
+    assert apply_ship(h, "S") == panel_profile
+
 @pytest.mark.parametrize("command", [
     "ajuste la position de la fen\u00eatre de Covas:Next", "facteur de r\u00e9duction \u00e0 cinq",
     "opacit\u00e9 \u00e0 25 %", "taille de la fen\u00eatre 1 m\u00e8tre",

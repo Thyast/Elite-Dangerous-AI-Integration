@@ -59,6 +59,17 @@ and subtabs on the desktop and in the full VR GUI. Plugin labels in all register
 languages and optional `voice_aliases` describe the business meaning independently
 of the GUI language. Opening a panel never calculates a route or modifies a plan.
 
+In **VR Overlay / Full Window**, select **Window content / Streamlined panels**
+and restart the assistant. This layout starts with no panel visible. A voice
+display request such as **"affiche la progression de l'amelioration du vaisseau"**
+opens the requested section in the center of the cockpit, world-locked rather
+than following your head. Another display request replaces the current panel.
+Say **"masque la fenetre"**, **"enleve la fenetre"** or **"ferme la fenetre"**
+to hide it until the next display request, without showing transient chat.
+An independently enabled Generative UI HUD remains available.
+Panels use their own per-ship placement profiles, initially centered and separate
+from the full window's saved position, rotation and adaptive sizing.
+
 `setUISectionExpanded` expands (`expanded=true`) or collapses (`expanded=false`)
 a section in the active subtab. Supply exactly one `name` or a one-based `index`.
 For example: **"affiche la progression de l'amelioration du vaisseau"**, then

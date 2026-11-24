@@ -161,6 +161,8 @@ export interface Config {
     overlay_vr_anchor: "head" | "world";
     overlay_vr_full_profiles?: Record<string, Record<string, number>>;
     overlay_vr_full_last?: Record<string, number>;
+    overlay_vr_panel_profiles?: Record<string, Record<string, number>>;
+    overlay_vr_panel_last?: Record<string, number>;
     overlay_vr_full_layout?: "window" | "panels";
     overlay_vr_gaze_reduction_factor: number;
     overlay_vr_gaze_reduced_opacity: number;

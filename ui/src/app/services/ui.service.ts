@@ -1,6 +1,7 @@
 import {Injectable, NgZone, OnDestroy} from "@angular/core";
 import {BaseMessage, TauriService} from "./tauri.service";
 import {BehaviorSubject, Subject, Subscription} from "rxjs";
+import type {ConfigMessage, RunningConfigMessage} from "./config.service";
 
 export interface UISectionRequest {
     request_id: string;
@@ -34,6 +35,7 @@ export class UIService implements OnDestroy {
     private readonly sectionRequests = new Subject<UISectionRequest>();
     public readonly sectionRequests$ = this.sectionRequests.asObservable();
     private readonly overlayInterfaceVisibleSubject = new BehaviorSubject(true);
+    private panelsSelected = false;
     private visibilityBeforeAdjustment: boolean | null = null;
     public readonly overlayInterfaceVisible$ = this.overlayInterfaceVisibleSubject.asObservable();
     private readonly vrAdjustmentActiveSubject = new BehaviorSubject(false);
@@ -44,6 +46,19 @@ export class UIService implements OnDestroy {
 
     constructor(private tauriService: TauriService, zone: NgZone) {
         this.subscription = tauriService.output$.subscribe((message) => {
+            if (message.type === "config" || message.type === "running_config") {
+                const config = (message as ConfigMessage | RunningConfigMessage).config;
+                const panels = config.overlay_mode === "vr-full" && config.overlay_vr_full_layout === "panels";
+                if (panels !== this.panelsSelected) {
+                    this.panelsSelected = panels;
+                    this.visibilityBeforeAdjustment = null;
+                    this.overlayInterfaceVisibleSubject.next(!panels);
+                }
+            }
+            if (message.type === "backend_process_state" && this.panelsSelected) {
+                this.visibilityBeforeAdjustment = null;
+                this.overlayInterfaceVisibleSubject.next(false);
+            }
             if (message.type === "vr_placement_state") {
                 if (message["active"] === true) {
                     this.vrAdjustmentActiveSubject.next(true);
@@ -62,6 +77,8 @@ export class UIService implements OnDestroy {
                 if (msg.section) this.sectionRequests.next(msg.section);
                 if (typeof msg.visible === "boolean" && this.visibilityBeforeAdjustment === null) {
                     this.overlayInterfaceVisibleSubject.next(msg.visible);
+                } else if (msg.show && this.panelsSelected && this.visibilityBeforeAdjustment === null) {
+                    this.overlayInterfaceVisibleSubject.next(true);
                 }
                 if (msg.show || msg.scroll) {
                     if (msg.show) this.currentNavigation = msg;

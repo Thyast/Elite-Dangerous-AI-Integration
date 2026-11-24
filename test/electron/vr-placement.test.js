@@ -39,6 +39,14 @@ test('HUD options retain HUD content and do not enable adaptive sizing', () => {
   }
 });
 
+test('panel layout is passed only to the full VR window and has a centered world placement', () => {
+  assert.equal(normalizeOverlayOptions({ mode: 'vr-full', vrLayout: 'panels' }).vrLayout, 'panels');
+  assert.equal(normalizeOverlayOptions({ mode: 'vr', vrLayout: 'panels' }).vrLayout, 'window');
+  const placement = getOverlayPlacement('world', 0.9, 0, 0, 0, 0, 0, true);
+  assert.deepEqual(placement.position, { x: 0, y: 1.4, z: -2 });
+  assert.deepEqual(placement.rotation, { x: 0, y: 0, z: -0, w: 1 });
+});
+
 const placementKeys = [
   'vrHorizontalOffset',
   'vrVerticalOffset',

@@ -393,8 +393,9 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
     actionManager.registerAction(
         'setUIVisibility',
         "Show or hide the full COVAS:NEXT VR window/GUI without closing it or stopping the assistant. "
-        "Use visible=false for 'hide the window', 'hide the GUI', 'cache la fenetre' or 'cache la GUI': "
-        "only transient chat remains, without avatar or generated HUD. "
+        "Use visible=false for 'hide/close the window', 'cache/masque/enleve/ferme la fenetre' or 'cache la GUI': "
+        "the streamlined VR panel disappears until another display request; full-window mode keeps transient chat. "
+        "An independently enabled generated HUD is not closed. "
         "Use visible=true for 'show the window', 'show the GUI', 'montre la fenetre', 'montre la GUI', "
         "'affiche la fenetre' or 'affiche la GUI': restore the GUI with its previous tab and content. "
         "French window/GUI commands may optionally end with 'de COVAS:NEXT' or 'COVAS:NEXT', "
@@ -420,7 +421,8 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
             "show the gui": {"visible": True},
             **{
                 f"{verb} la {target}{suffix}": {"visible": visible}
-                for verb, visible in (("cache", False), ("montre", True), ("affiche", True))
+                for verb, visible in (("cache", False), ("masque", False), ("enl\u00e8ve", False),
+                                      ("enleve", False), ("ferme", False), ("montre", True), ("affiche", True))
                 for target in ("fen\u00eatre", "fenetre", "gui")
                 for suffix in ("", " de covas:next", " covas:next")
             },

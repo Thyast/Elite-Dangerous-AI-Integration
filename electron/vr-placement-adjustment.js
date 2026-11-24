@@ -15,7 +15,7 @@ const profileFields = {
   overlay_vr_gaze_reduced_opacity: ['vrGazeReducedOpacity', 0.1, 1],
 };
 
-export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0, origin = null) {
+export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0, origin = null, centered = false) {
   const halfPitch = tiltDegrees * Math.PI / 360;
   const halfYaw = yawDegrees * Math.PI / 360;
   const rotation = {
@@ -35,7 +35,7 @@ export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0
       const yaw = Math.atan2(-direction.x, -direction.z);
       const sin = Math.sin(yaw);
       const cos = Math.cos(yaw);
-      const localX = horizontalOffset - 0.5;
+      const localX = horizontalOffset - (centered ? 0 : 0.5);
       const localZ = -Math.max(0.1, 2 + distanceOffset);
       const qy = Math.sin(yaw / 2);
       const qw = Math.cos(yaw / 2);
@@ -43,7 +43,7 @@ export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0
         mode: 'world',
         position: {
           x: position.x + cos * localX + sin * localZ,
-          y: position.y + verticalOffset - (720 / 1280) / 2,
+          y: position.y + verticalOffset - (centered ? 0 : (720 / 1280) / 2),
           z: position.z - sin * localX + cos * localZ,
         },
         rotation: {
@@ -56,7 +56,7 @@ export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0
     }
     return {
       mode: 'world',
-      position: { x: horizontalOffset - 0.5, y: 1.4 + verticalOffset - (720 / 1280) / 2, z: -Math.max(0.1, 2 + distanceOffset) },
+      position: { x: horizontalOffset - (centered ? 0 : 0.5), y: 1.4 + verticalOffset - (centered ? 0 : (720 / 1280) / 2), z: -Math.max(0.1, 2 + distanceOffset) },
       rotation,
     };
   }
@@ -84,7 +84,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
   function apply(next, nextOrigin = origin) {
     const nextPlacement = getOverlayPlacement(
       next.vrAnchor, next.vrSizeMeters, next.vrHorizontalOffset, next.vrVerticalOffset,
-      next.vrDistanceOffset, next.vrTiltDegrees, next.vrYawDegrees, nextOrigin,
+      next.vrDistanceOffset, next.vrTiltDegrees, next.vrYawDegrees, nextOrigin, next.vrLayout === 'panels',
     );
     if (!controller.setPlacement(nextPlacement)) {
       throw new Error('The VR runtime rejected the window placement.');

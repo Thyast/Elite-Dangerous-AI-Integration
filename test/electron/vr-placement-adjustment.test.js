@@ -48,6 +48,28 @@ const shipProfile = {
     overlay_vr_gaze_reduction_factor: 1, overlay_vr_gaze_reduced_opacity: 0.25,
   };
 
+test('panels stay centered at tracked cockpit height when a neutral ship profile is applied', async () => {
+  const h = harness({ vrLayout: 'panels', vrHorizontalOffset: 0, vrVerticalOffset: 0 });
+  h.adjustment.initializeHeight({
+    position: { x: 7, y: 1.75, z: 9 }, direction: { x: 1, y: 0.3, z: 0 },
+  });
+  const neutral = {
+    ...shipProfile, overlay_vr_horizontal_offset: 0, overlay_vr_vertical_offset: 0,
+    overlay_vr_tilt_degrees: 0, overlay_vr_yaw_degrees: 0,
+  };
+  await h.handle('apply_profile', { config: neutral });
+  assert.deepEqual(h.placement.position, { x: 0, y: 1.75, z: -2.3 });
+  assert.deepEqual(h.placement.rotation, { x: 0, y: 0, z: 0, w: 1 });
+  assert.ok(isLookingAtOverlay({
+    position: { x: 0, y: 1.75, z: 0 }, direction: { x: 0, y: 0, z: -1 },
+  }, h.placement, 1.2));
+  h.handle('begin');
+  h.handle('move', { axis: 'vertical', delta: 0.1 });
+  assert.ok(Math.abs(h.placement.position.y - 1.85) < 1e-12);
+  h.handle('cancel');
+  assert.equal(h.placement.position.y, 1.75);
+});
+
   test('ship profiles update placement and appearance without changing the tracking origin or recentering', async () => {
     const h = harness();
     h.adjustment.initializeHeight({ position: { y: 1.8 } });

@@ -201,6 +201,7 @@ export interface OverlayCreateOptions {
     screenId?: number;
     mode?: "disabled" | "desktop" | "standalone" | "vr" | "vr-full" | "both";
     vrContent?: "hud" | "interface";
+    vrLayout?: "window" | "panels";
     vrGazeZoom?: boolean;
     vrGazeReductionFactor?: number;
     vrGazeReducedOpacity?: number;

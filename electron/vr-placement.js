@@ -23,12 +23,12 @@ function getOverlayRotation(tiltDegrees = 0, yawDegrees = 0) {
   };
 }
 
-export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0) {
+export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0, verticalOffset = 0, distanceOffset = 0, tiltDegrees = 0, yawDegrees = 0, centered = false) {
   const rotation = getOverlayRotation(tiltDegrees, yawDegrees);
   if (vrAnchor === 'world') {
     const distance = Math.max(0.1, 2.0 + distanceOffset);
-    const widthOffset = 0.5;
-    const heightOffset = (720 / 1280) / 2;
+    const widthOffset = centered ? 0 : 0.5;
+    const heightOffset = centered ? 0 : (720 / 1280) / 2;
     return {
       mode: 'world',
       position: { x: horizontalOffset - widthOffset, y: 1.4 + verticalOffset - heightOffset, z: -distance },

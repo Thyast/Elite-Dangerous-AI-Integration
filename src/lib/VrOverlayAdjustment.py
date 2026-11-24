@@ -237,12 +237,21 @@ class VrOverlayAdjustment:
 
     def settings(self) -> dict[str, float]:
         config = self.get_config()
-        values = {key: config.get(key, default) for key, default in PROFILE_DEFAULTS.items()}
+        values = self.profile_defaults()
         if config.get("overlay_mode") == "vr-full":
-            values.update(config.get("overlay_vr_full_last", {}))
+            values.update(config.get(f"{self.profile_prefix()}_last", {}))
             if self.runtime_profile is not None:
                 values.update(self.runtime_profile)
         return validate_profile(values)
+
+    def profile_prefix(self) -> str:
+        return "overlay_vr_panel" if self.get_config().get("overlay_vr_full_layout") == "panels" else "overlay_vr_full"
+
+    def profile_defaults(self) -> dict[str, float]:
+        if self.profile_prefix() == "overlay_vr_panel":
+            return dict(PROFILE_DEFAULTS)
+        config = self.get_config()
+        return {key: config.get(key, default) for key, default in PROFILE_DEFAULTS.items()}
 
     def update_ship(self, ship: Mapping[str, Any], *, force: bool = False) -> None:
         with self.lock:
@@ -261,9 +270,10 @@ class VrOverlayAdjustment:
             return
         self.profile_dirty = False
         config = self.get_config()
-        values = {key: config.get(key, default) for key, default in PROFILE_DEFAULTS.items()}
-        values.update(config.get("overlay_vr_full_last", {}))
-        values.update(config.get("overlay_vr_full_profiles", {}).get(self.ship_key, {}))
+        prefix = self.profile_prefix()
+        values = self.profile_defaults()
+        values.update(config.get(f"{prefix}_last", {}))
+        values.update(config.get(f"{prefix}_profiles", {}).get(self.ship_key, {}))
         try:
             profile = validate_profile(values)
         except ValueError as error:
@@ -277,10 +287,11 @@ class VrOverlayAdjustment:
             self.save(values)
             return
         profile = validate_profile({**self.settings(), **values})
-        profiles = dict(self.get_config().get("overlay_vr_full_profiles", {}))
+        prefix = self.profile_prefix()
+        profiles = dict(self.get_config().get(f"{prefix}_profiles", {}))
         if self.applied_ship_key is not None:
             profiles[self.applied_ship_key] = profile
-        self.save({"overlay_vr_full_profiles": profiles, "overlay_vr_full_last": profile})
+        self.save({f"{prefix}_profiles": profiles, f"{prefix}_last": profile})
         self.runtime_profile = profile
 
     def say(self, french: str, english: str, error: bool = False) -> None:
@@ -448,8 +459,9 @@ class VrOverlayAdjustment:
                         raise ValueError("VR ship profile acknowledgement does not match the request.")
                     self.applied_ship_key = requested[0]
                     self.runtime_profile = values
-                    if self.get_config().get("overlay_vr_full_last") != values:
-                        self.save({"overlay_vr_full_last": values})
+                    last_key = f"{self.profile_prefix()}_last"
+                    if self.get_config().get(last_key) != values:
+                        self.save({last_key: values})
                 except (OSError, ValueError) as error:
                     self.say(f"Application du profil VR impossible : {error}", f"Cannot apply VR profile: {error}", True)
                 self.publish()

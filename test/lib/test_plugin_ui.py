@@ -84,6 +84,22 @@ def ui_actions(monkeypatch):
     return action_manager, messages, cache
 
 
+@pytest.mark.parametrize("phrase", [
+    "masque la fen\u00eatre", "enl\u00e8ve la fen\u00eatre", "enleve la fenetre", "ferme la fen\u00eatre",
+    "ferme la fenetre de covas:next",
+])
+def test_window_dismissal_phrases_hide_the_ui_without_changing_content(ui_actions, phrase):
+    action_manager, messages, _ = ui_actions
+    tool = action_manager.actions["setUIVisibility"]["tool"]
+    prediction = action_manager.predict_action(phrase, [tool])
+    assert prediction is not None
+    assert prediction[0].function.name == "setUIVisibility"
+    arguments = json.loads(prediction[0].function.arguments)
+    assert arguments == {"visible": False}
+    actions_ui.set_ui_visibility(arguments, {})
+    assert messages == [{"type": "ui", "visible": False}]
+
+
 def register_upgrade_view(manager, guid='upgrades-guid', title='Am\u00e9liorations'):
     plugin = register(manager, guid)
     plugin.get_ui_views = lambda: [PluginUIView(id='upgrades', label='@runtime.title', sections=[

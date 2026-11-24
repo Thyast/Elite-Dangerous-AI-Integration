@@ -1,4 +1,4 @@
-@if (isLoading && !showOverlayChat) {
+@if (isLoading && !hideOverlayInterface) {
     <mat-progress-bar mode="indeterminate" class="toolbar-progress"></mat-progress-bar>
 }
 
@@ -22,7 +22,7 @@
     </div>
 }
 
-<main class="app" [class.red]="isInCombat" [class.vr-panel-layout]="isPanelLayout" [@.disabled]="isOverlayInterface" [style.display]="showOverlayChat ? 'none' : null">
+<main class="app" [class.red]="isInCombat" [class.vr-panel-layout]="isPanelLayout" [@.disabled]="isOverlayInterface" [style.display]="hideOverlayInterface ? 'none' : null">
     @if (!showRuntimeView) {
         <div class="settings-container">
             <app-settings-menu [pluginViews]="configPluginViews" (questEditorVisibilityChange)="onQuestEditorVisibilityChange($event)"></app-settings-menu>

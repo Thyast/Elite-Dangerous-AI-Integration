@@ -101,6 +101,33 @@ describe("shared desktop and VR navigation", () => {
         expect(channel.close).toHaveBeenCalled();
     });
 
+    it("starts panels hidden, reveals voice requests, replaces content and stays hidden after closing", () => {
+        const values: boolean[] = [];
+        service.overlayInterfaceVisible$.subscribe(value => values.push(value));
+        const config = { type: "running_config", timestamp: "", index: 0,
+            config: { overlay_mode: "vr-full", overlay_vr_full_layout: "panels" } };
+        output.next(config);
+        expect(values.at(-1)).toBeFalse();
+        receive({ type: "navigation", navigation: { type: "ui", show: "chat" } });
+        expect(values.at(-1)).toBeFalse();
+        output.next({ type: "ui", show: "plugin:ship:upgrades", submenu: "session", timestamp: "", index: 1 });
+        expect(values.at(-1)).toBeTrue();
+        output.next(config);
+        expect(values.at(-1)).toBeTrue();
+        output.next({ type: "ui", show: "navigation", timestamp: "", index: 2 });
+        expect(values.at(-1)).toBeTrue();
+        output.next({ type: "ui", visible: false, timestamp: "", index: 3 });
+        output.next({ type: "ui", scroll: "down", timestamp: "", index: 4 });
+        output.next(config);
+        expect(values.at(-1)).toBeFalse();
+        receive({ type: "request-current" });
+        expect(channel.postMessage).toHaveBeenCalledWith({ type: "visibility", visible: false });
+        output.next({ type: "ui", show: "chat", timestamp: "", index: 5 });
+        expect(values.at(-1)).toBeTrue();
+        output.next({ type: "backend_process_state", timestamp: "", index: 6 });
+        expect(values.at(-1)).toBeFalse();
+    });
+
     it("temporarily reveals the GUI for adjustment and restores the previous hidden state", () => {
         const values: boolean[] = [];
         const adjusting: boolean[] = [];
