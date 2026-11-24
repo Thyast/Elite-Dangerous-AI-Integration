@@ -123,6 +123,8 @@ export class GenUiRenderComponent implements AfterViewInit, OnDestroy {
         <style>
           :root { color-scheme: only dark; }
           html, body { background: transparent !important; overflow: visible; margin: 0; padding: 0; color-scheme: only dark; }
+          /* Let generated h-full layouts span the whole overlay so bottom/corner placement works. */
+          html, body, #app-root { width: 100%; height: 100%; }
           /* Scrollbar hiding for cleaner UI */
           ::-webkit-scrollbar { display: none; }
         </style>

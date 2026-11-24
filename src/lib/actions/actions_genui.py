@@ -46,7 +46,9 @@ def describe_display_context(config: Mapping[str, Any] | None) -> str | None:
             f"An opaque COVAS:NEXT panel covers the central area from {VR_PANEL_LEFT_PERCENT}% to {right}% of the "
             "width, over the full height; it shows the tab the Commander asked for and hides anything behind it. "
             f"Place generated elements only in the left column (0-{VR_PANEL_LEFT_PERCENT}%) and the right column "
-            f"({right}-100%), stacked vertically, never in the center. " + VR_READABILITY_GUIDANCE
+            f"({right}-100%), never in the center. The generated root fills the whole window: honor requested "
+            "corners or edges with fixed positioning (for example 'fixed bottom-4 left-4' for bottom left) and "
+            f"a width of at most {VR_PANEL_LEFT_PERCENT - 1}%. " + VR_READABILITY_GUIDANCE
         )
     if mode in ("vr", "both"):
         anchor = "anchored in front of the cockpit" if config.get("overlay_vr_anchor") == "world" else "following the head"
