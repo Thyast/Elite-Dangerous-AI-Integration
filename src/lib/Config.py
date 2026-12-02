@@ -956,6 +956,8 @@ class Config(TypedDict):
     overlay_vr_full_layout: Literal['window', 'panels']
     overlay_vr_placement_model: Literal['spherical']
     overlay_vr_panel_canvas: Literal['wide']
+    overlay_vr_panel_grid_columns: int
+    overlay_vr_panel_grid_rows: int
     overlay_vr_gaze_reduction_factor: float
     overlay_vr_gaze_reduced_opacity: float
     overlay_vr_horizontal_offset: float
@@ -1811,6 +1813,8 @@ def load_config() -> Config:
         "overlay_vr_full_layout": "window",
         "overlay_vr_placement_model": "spherical",
         "overlay_vr_panel_canvas": "wide",
+        "overlay_vr_panel_grid_columns": 3,
+        "overlay_vr_panel_grid_rows": 3,
         "overlay_vr_gaze_reduction_factor": 1.0,
         "overlay_vr_gaze_reduced_opacity": 0.25,
         "overlay_vr_horizontal_offset": 0.0,

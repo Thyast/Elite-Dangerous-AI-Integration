@@ -226,6 +226,7 @@ function normalizeOverlayOptions(opts = {}) {
     vrSizeMeters: Number.isFinite(opts.vrSizeMeters) && opts.vrSizeMeters > 0
       ? opts.vrSizeMeters
       : 0.9,
+    vrAspect: Number.isFinite(opts.vrAspect) ? clamp(opts.vrAspect, 0.1, 2) : 9 / 16,
     vrAnchor: mode === 'vr-full' || opts.vrAnchor === 'world' ? 'world' : 'head',
     vrContent: mode === 'vr-full' ? 'interface' : 'hud',
     vrLayout: mode === 'vr-full' && opts.vrLayout === 'panels' ? 'panels' : 'window',
@@ -963,7 +964,10 @@ async function createVrOverlayWindow(opts) {
   const runtimeInfo = compatibility.diagnostics;
 
   // The panels canvas is wider in the world, so it gets more pixels to keep text sharp.
-  const [width, height] = opts.vrLayout === 'panels' ? [2560, 1440] : [1280, 720];
+  // The pixel width is fixed; the height follows the window's saved shape, which the VR runtime picks up per frame.
+  const width = opts.vrLayout === 'panels' ? 2560 : 1280;
+  const heightForAspect = (aspect) => Math.max(1, Math.round(width * (aspect ?? 9 / 16)));
+  const height = heightForAspect(opts.vrAspect);
   const overlayWindow = new BrowserWindow({
     width,
     height,
@@ -1058,6 +1062,11 @@ async function createVrOverlayWindow(opts) {
 
   const placementAdjustment = createVrPlacementAdjustment({
     controller: vrOverlay, options: opts, placement, gazeZoom,
+    setAspect(aspect) {
+      if (overlayWindow.isDestroyed()) return false;
+      overlayWindow.setContentSize(width, heightForAspect(aspect));
+      return true;
+    },
     async readHeadPose() {
       const reader = await createVrHeadPoseReader(vrOverlay);
       try {

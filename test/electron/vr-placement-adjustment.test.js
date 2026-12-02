@@ -35,6 +35,7 @@ function harness(overrides = {}, readHeadPose = () => ({
   let accept = true;
   const adjustment = createVrPlacementAdjustment({
     options, placement, readHeadPose,
+    setAspect(value) { calls.push(['aspect', value]); return true; },
     controller: {
       setPlacement(value) { calls.push(['placement', value]); return accept; },
       setSizeMeters(value) { calls.push(['size', value]); return true; },
@@ -59,7 +60,7 @@ function harness(overrides = {}, readHeadPose = () => ({
 const shipProfile = {
     overlay_vr_horizontal_offset: 0.5, overlay_vr_vertical_offset: -0.2,
     overlay_vr_distance_offset: 0.3, overlay_vr_tilt_degrees: 10, overlay_vr_yaw_degrees: -15,
-    overlay_vr_size_meters: 1.2, overlay_vr_curvature: 0.1,
+    overlay_vr_size_meters: 1.2, overlay_vr_aspect: 0.6, overlay_vr_curvature: 0.1,
     overlay_vr_gaze_reduction_factor: 1, overlay_vr_gaze_reduced_opacity: 0.25,
   };
 
@@ -97,6 +98,8 @@ test('a neutral ship profile is centered at tracked eye height and moves around 
     assertPlacement(h.placement, getSphericalPlacement(0.5, -0.2, 0.3, 10, -15, forward(1.8)));
     const settings = h.adjustment.getSettings();
     assert.equal(settings.vrSizeMeters, 1.2);
+    assert.equal(settings.vrAspect, 0.6);
+    assert.ok(h.calls.some(call => call[0] === 'aspect' && call[1] === 0.6));
     assert.equal(settings.vrGazeReductionFactor, 1);
     assert.deepEqual(h.calls.at(-1), ['pause', false]);
     h.handle('begin');
@@ -130,6 +133,28 @@ test('a neutral ship profile is centered at tracked eye height and moves around 
     assert.equal(h.adjustment.getSettings().vrCurvature, 0.25);
     assert.deepEqual(h.placement, h.original);
     assert.throws(() => h.handle('set_appearance', { size: 0.05, curvature: 0 }), /between/);
+  });
+
+  test('resizing one side moves the centre so the opposite edge stays put', () => {
+    const h = harness({ vrAspect: 0.5 });
+    assert.throws(() => h.handle('set_dimensions', { size: 0.9, aspect: 0.6, horizontal: 0, vertical: 0.05 }), /active adjustment/);
+    h.handle('begin');
+    const result = h.handle('set_dimensions', { size: 0.9, aspect: 0.6, horizontal: 0, vertical: 0.05 });
+    assert.deepEqual(result.previous, { size: 0.9, aspect: 0.5 });
+    assert.equal(result.config.overlay_vr_vertical_offset, 0.15);
+    assert.deepEqual(h.calls.filter(call => call[0] === 'aspect').at(-1), ['aspect', 0.6]);
+    assert.throws(() => h.handle('set_dimensions', { size: 0.9, aspect: 2.5, horizontal: 0, vertical: 0 }), /between/);
+    assert.throws(() => h.handle('set_dimensions', { size: 0.9, aspect: 0.6, horizontal: 3, vertical: 0 }), /placement area/);
+    h.handle('cancel');
+    assert.equal(h.adjustment.getSettings().vrAspect, 0.6);
+    assert.equal(h.adjustment.getSettings().vrVerticalOffset, 0.1);
+  });
+
+  test('gaze detection uses the window height from its aspect', () => {
+    const placement = { position: { x: 0, y: 0, z: -2 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
+    const pose = { position: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0.4, z: -2 } };
+    assert.equal(isLookingAtOverlay(pose, placement, 1), false);
+    assert.equal(isLookingAtOverlay(pose, placement, 1, 0, 1), true);
   });
 test('keeps the existing world/head placement and quaternion contract', () => {
   const world = getOverlayPlacement('world', 0.9);

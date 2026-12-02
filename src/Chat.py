@@ -4,6 +4,7 @@ from time import sleep
 from typing import Any, cast, final
 import os
 import threading
+import queue
 import json
 import io
 import traceback
@@ -454,6 +455,10 @@ class Chat:
         emit_message("running_config", config=self.config)
 
     def _reply_vr_adjustment(self, message: str, error: bool = False) -> None:
+        # Replies are produced while the command is still being handled: show the command first so the chat stays in order.
+        # dict.pop is atomic, so a reply from the stdin thread cannot show the command twice.
+        if (command := self.__dict__.pop("_vr_command", None)) is not None:
+            show_chat_message("cmdr", command)
         show_chat_message("error" if error else "covas", message)
         if self.ttsModel is not None:
             self.tts.say(
@@ -563,8 +568,7 @@ class Chat:
                     )
                 return
         self.tts.abort()
-        if self.vr_adjustment.handle_input(result.text):
-            show_chat_message("cmdr", result.text)
+        if self._handle_vr_input(result.text):
             return
         self.event_manager.add_conversation_event("user", result.text)
 
@@ -709,9 +713,48 @@ class Chat:
                 cast(dict[str, Any], event.content)
             )
 
+    def _handle_vr_input(self, text: str) -> bool:
+        """Handles VR adjustment and panel commands; a handled command is shown in the chat before its replies."""
+        self._vr_command = text
+        handled = False
+        try:
+            handled = self.vr_adjustment.handle_input(text)
+            if handled or not self.vr_adjustment.active:
+                return handled
+            handled = True
+
+            # The normal reply loop is paused during adjustment; execute panel requests here instead.
+            from lib.VrOverlayAdjustment import normalize_command
+            from lib.actions.actions_ui import predict_vr_panel_action
+            tools = self.action_manager.getToolsList(
+                "mainship", False, False, self.config.get("ui_actions_var", False),
+                self.config.get("allowed_actions", {}),
+            )
+            joined = getattr(self.vr_adjustment, "panel_command", None)
+            self.vr_adjustment.panel_command = None
+            command = joined if isinstance(joined, str) else normalize_command(text, self.character["first_name"])
+            actions = predict_vr_panel_action(command, tools)
+            if not actions:
+                self.vr_adjustment.say(
+                    "Commande de panneau indisponible. Active le mode panneaux et l'action UI correspondante.",
+                    "VR panel command unavailable. Enable streamlined panels and the required UI action.", True,
+                )
+                return True
+            _, projected_states = self.event_manager.get_current_state()
+            for action in actions:
+                result = self.action_manager.runAction(action, projected_states)
+                content = result["content"]
+                if not isinstance(content, str):
+                    raise TypeError("VR panel actions must return a text result.")
+                self._reply_vr_adjustment(content, content.startswith("ERROR:"))
+            return True
+        finally:
+            pending = self.__dict__.pop("_vr_command", None)
+            if handled and pending is not None:
+                show_chat_message("cmdr", pending)
+
     def submit_input(self, input: str):
-        if self.vr_adjustment.handle_input(input):
-            show_chat_message("cmdr", input)
+        if self._handle_vr_input(input):
             return
         self.event_manager.add_conversation_event("user", input)
 
@@ -1032,6 +1075,7 @@ class Chat:
             genui_manager.get_config = lambda: self.config
         from lib.actions import actions_ui
         actions_ui.get_config = lambda: self.config
+        actions_ui.save_settings = self._save_vr_position
 
         log("info", "Actions ready.")
         show_chat_message("info", "Actions ready.")
@@ -1211,6 +1255,18 @@ def read_stdin(chat: Chat):
     log("debug", "Reading stdin...")
     emit_message("command_ready")
     emit_message("running_config", config=config)
+    # Typed inputs run on their own ordered worker: VR panel actions wait for UI results that this thread must keep reading.
+    inputs: queue.Queue[str] = queue.Queue()
+
+    def submit_inputs() -> None:
+        while True:
+            text = inputs.get()
+            try:
+                chat.submit_input(text)
+            except Exception as error:
+                log("error", "Typed input failed:", error, traceback.format_exc())
+
+    threading.Thread(target=submit_inputs, daemon=True).start()
     while True:
         line = sys.stdin.readline().strip()
         if line:
@@ -1220,6 +1276,9 @@ def read_stdin(chat: Chat):
             if data.get("type") == "ui_section_result":
                 from lib.actions.actions_ui import handle_ui_section_result
                 handle_ui_section_result(data)
+            if data.get("type") == "ui_panel_result":
+                from lib.actions.actions_ui import handle_ui_panel_result
+                handle_ui_panel_result(data)
             if data.get("type") == "preview_tts":
                 tts_preview.start(chat.config, chat.plugin_manager, data)
             if data.get("type") == "change_config":
@@ -1235,7 +1294,7 @@ def read_stdin(chat: Chat):
                             float(chat.config.get("output_volume_multiplier", 1.0))
                         )
             if data.get("type") == "submit_input":
-                chat.submit_input(data["input"])
+                inputs.put(data["input"])
             if data.get("type") == "run_action":
                 chat.run_action(data["action"], data.get("arguments"))
             if data.get("type") == "plugin_settings_button":

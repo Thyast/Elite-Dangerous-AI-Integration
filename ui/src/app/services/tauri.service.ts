@@ -208,6 +208,7 @@ export interface OverlayCreateOptions {
     standaloneTransparent?: boolean;
     standaloneBackgroundColor?: string;
     vrSizeMeters?: number;
+    vrAspect?: number;
     vrAnchor?: "head" | "world";
     vrHorizontalOffset?: number;
     vrVerticalOffset?: number;

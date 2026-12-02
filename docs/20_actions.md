@@ -60,31 +60,96 @@ languages and optional `voice_aliases` describe the business meaning independent
 of the GUI language. Opening a panel never calculates a route or modifies a plan.
 
 In **VR Overlay / Full Window**, select **Window content / Streamlined panels**
-and restart the assistant. This layout starts with no panel visible. Panels are
-laid out on a wide, transparent, world-locked canvas (2.4 m by default) in a 3x3
-grid of slots: `top-left`, `top`, `top-right`, `left`, `center`, `right`,
-`bottom-left`, `bottom`, `bottom-right`. Several panels can be open at once, one
-per tab or plugin view, each on a translucent black background. Panels in the
-same column share its height.
+and restart the assistant. The first session starts with no panel visible. The
+layout is saved locally as you use it and restored the next time the assistant
+starts, including panel positions, sizes and plugin sections. Visible panels
+reappear, hidden panels keep their place without reappearing, and closed panels
+are not restored.
+
+Panels are laid out on a wide, transparent, world-locked canvas (2.4 m by default) divided
+into a grid of 1 to 9 columns and 1 to 9 rows (3x3 by default). Cells are
+addressed as X,Y from the upper left, starting at 1; named slots (`top-left`,
+`top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`,
+`bottom-right`) remain available. Several panels can be open at once, one per
+tab or plugin view, each on a translucent black background. A new panel covers
+about a third of the grid in each direction; a panel's size never changes just
+because another panel opens, moves or closes.
 
 These commands are recognized locally, without waiting for the language model:
 
+- **"regle la grille a 4 colonnes et 3 lignes"** or **"grille 6x4"** changes the
+  grid (`setUIPanelGrid`). Open panels keep about the same size and relative
+  position, and the grid is saved once applied. Columns (width) come first:
+  "on fait une grille de 5 par 4", "une grille de 5 colonnes et 4 lignes" or
+  "un nombre de cellules de 5 par 4" all give 5 columns and 4 rows.
+  "je veux cinq colonnes et quatre lignes" also sets the grid. Panel commands
+  execute locally while the VR window is being adjusted, without entering the
+  paused conversation queue. Dashed outlines
+  mark each cell during adjustment, including empty cells, and follow grid
+  changes live. They disappear when adjustment ends.
 - **"affiche la progression de l'amelioration du vaisseau"** opens the section
-  in the first free slot (center first, then left and right).
-- **"affiche le chat en bas a gauche"** opens a panel in a given slot.
-- **"place les ameliorations a droite"** or **"mets le chat a gauche"** moves a
-  panel (`placeUIPanel`); a panel already there swaps places with it.
-- **"ferme le chat"** or **"ferme la fenetre des plans"** closes one panel
-  (`closeUIPanel`); the interface hides when the last one closes. Common speech
-  recognition slips such as "plombs" for "plans" are still recognised locally.
+  in the first free place (center first, then left and right).
+- **"affiche le chat en bas a gauche"** opens a panel in a given slot;
+  **"place le chat dans la cellule 3,1"** puts its upper-left corner in column 3,
+  row 1.
+- **"place le chat en 2x3 dans la cellule 1,1"** sets the size (width x height,
+  in cells) and the place at once. **"redimensionne les plans sur deux colonnes
+  et trois lignes"** only changes the size; **"reduis le chat sur une cellule"**
+  returns to 1x1. `showUI` and `placeUIPanel` accept `slot`, or `column` and
+  `row`, plus `columns` and `rows`; omitted values keep their current ones, so
+  moving a panel preserves its size.
+- **"agrandis le chat a droite"**, **"etends le chat vers le haut de deux
+  cellules"** or **"reduis le chat par le bas"** moves one edge by whole cells
+  (`resizeUIPanel`); the opposite edge stays put. Without a direction
+  (**"agrandis les plans"**, **"reduis le chat"**) the bottom edge moves.
+- **"decale le chat a droite"** or **"deplace les plans de deux cases vers le
+  bas"** moves a panel by whole cells and keeps its size (`shiftUIPanel`),
+  whereas **"mets le chat a droite"** places it in the right-hand area.
+- **"quelles sont les fenetres affichees"** (`listUIPanels`) lists the shown
+  and hidden panels with their cells and sizes, then the other panels that can
+  be opened.
+- A cell can also be spoken as **"en colonne 4-2"** or **"en colonne 4 ligne
+  2"**. Loose names such as **"les plans d'amelioration"** or **"l'amelioration
+  du vaisseau"** name the whole plugin window when all recognised words point
+  to it. While adjusting the window, a panel command cut in two by speech
+  recognition (**"deplace le chat en colonne"**, then **"4, 2"**) is joined
+  within 15 seconds, and **"enregistre les reglages"** validates the position.
+- While adjusting, **"agrandis la fenetre vers le haut de 10 cm"**, **"etends la
+  fenetre de 20 % vers la droite"** or **"reduis la fenetre par le bas"** changes
+  only that dimension of the whole VR window, so its shape changes and the
+  opposite edge stays put. **"verticalement"** or **"horizontalement"** splits
+  the change over both sides. The default step is 10 cm; percentages are of the
+  current width or height. The shape is saved at once in the ship profile, and
+  the grid cells stretch with it.
+- If requested cells are occupied by visible panels, or the panel would cross
+  the edge of the grid at its size, nothing changes until the Commander says
+  **"confirme le deplacement des panneaux"**. The warning names the panels
+  concerned. Confirmation moves the obstructing panels to free cells, keeping
+  their sizes; those that fit nowhere are hidden in place. When an explicit
+  cell (**"mets le statut en case 5-4"**) cannot hold the panel's current or
+  default size, confirmation places it in that cell reduced to fit; a size
+  spoken in the same request (**"en case 5-4 en 2x1"**) is kept instead and the
+  panel is shifted back inside the grid.
+  **"annule le deplacement"** cancels; confirmation expires after two minutes
+  or another panel request.
+- **"masque les plans du vaisseau"**, **"cache le chat"** or **"enleve le
+  chat"** hides one panel (`hideUIPanel`) but keeps its place and size. Hidden
+  panels never block other panels. Showing a hidden panel again (**"affiche les
+  plans"**) hides the visible panels covering its cells, without confirmation,
+  so two panels can share the same cells and appear one at a time.
+- **"ferme le chat"** or **"ferme la fenetre des plans"** closes one panel and
+  forgets its place (`closeUIPanel`). The interface hides when no panel is
+  visible. Common speech recognition slips such as "plombs" for "plans" are
+  still recognised locally.
 - **"ferme la fenetre"**, **"masque tout"** or **"enleve la fenetre"** closes
   every panel (`setUIVisibility`).
 
 Names come from the built-in tabs, plugin view and section labels in every
 language, and plugin `voice_aliases`. Requests that are not recognized still go
-to the language model, which uses the same instant actions. Generative UI never
-moves, hides or closes COVAS:NEXT panels; when the Generative UI HUD is enabled,
-its content is drawn behind the panels. Panels use their own per-ship placement
+to the language model, which uses the same instant actions. GenUI rendering and
+its generation action are disabled entirely in this mode, even when the
+Generative UI HUD option is enabled. Saved GenUI content is not deleted and
+remains available in other overlay modes. Panels use their own per-ship placement
 profiles, initially centered and separate from the full window's saved position,
 rotation and adaptive sizing. Saved panel sizes from the former single central
 panel are widened once to fit the canvas.

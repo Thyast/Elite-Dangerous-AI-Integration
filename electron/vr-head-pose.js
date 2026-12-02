@@ -44,6 +44,10 @@ export async function createOptionalVrGazeZoom({
         zoom?.setReducedOpacity(value);
         current.vrGazeReducedOpacity = value;
       },
+      setAspect(value) {
+        zoom?.setAspect(value);
+        current.vrAspect = value;
+      },
       async setReductionFactor(value) {
         if (!Number.isFinite(value) || value < 1) throw new Error('The area reduction factor must be at least 1.');
         if (closed) throw new Error('The VR overlay has closed.');
@@ -87,7 +91,7 @@ export async function createOptionalVrGazeZoom({
     reader = await createReader(controller);
     const zoom = createVrGazeZoom({
       controller, reader, placement, logger,
-      sizeMeters: options.vrSizeMeters, curvature: options.vrCurvature,
+      sizeMeters: options.vrSizeMeters, curvature: options.vrCurvature, aspect: options.vrAspect,
       reductionFactor: options.vrGazeReductionFactor,
       reducedOpacity: options.vrGazeReducedOpacity ?? 1, setOpacity,
     });

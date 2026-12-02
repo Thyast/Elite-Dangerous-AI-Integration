@@ -7,6 +7,12 @@
   box-sizing: border-box;
 }
 
+.vr-adjustment-cell {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed rgba(144, 202, 249, 0.75);
+}
+
 .vr-reduced-frame {
   position: absolute;
   top: 50%;
@@ -198,13 +204,6 @@
 }
 
 /* VR streamlined panels: requested tabs in fixed slots of a wide, transparent canvas. */
-.vr-panel-genui {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
 .app.vr-panel-layout {
   background: transparent;
   z-index: 1;

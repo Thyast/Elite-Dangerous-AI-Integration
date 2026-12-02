@@ -265,6 +265,39 @@ def test_invalid_or_rejected_profile_is_reported_without_saving_or_recentering()
     assert not h.recenter.called
 
 
+@pytest.mark.parametrize("command,width,height,horizontal,vertical", [
+    ("agrandis la fen\u00eatre vers le haut de 10 cm", 0.9, 0.60625, 0, 0.05),
+    ("Simone, \u00e9tends la fen\u00eatre de 20 % vers la droite", 1.08, 0.50625, 0.09, 0),
+    ("et tends la fen\u00eatre vers le bas", 0.9, 0.60625, 0, -0.05),
+    ("r\u00e9duis la fen\u00eatre verticalement de 10 pour cent", 0.9, 0.455625, 0, 0),
+    ("shrink the window horizontally by 10 cm", 0.8, 0.50625, 0, 0),
+])
+def test_directional_resize_changes_only_one_dimension_and_keeps_the_opposite_edge(command, width, height, horizontal, vertical):
+    h = Harness()
+    assert not h.control.handle_input(command)
+    h.begin()
+    assert h.control.handle_input(command)
+    request = h.request
+    assert request["operation"] == "set_dimensions"
+    assert request["size"] == pytest.approx(width)
+    assert request["aspect"] == pytest.approx(height / width, abs=1e-4)
+    assert (request["horizontal"], request["vertical"]) == pytest.approx((horizontal, vertical))
+    position = {**h.control.draft, "overlay_vr_horizontal_offset": horizontal, "overlay_vr_vertical_offset": vertical}
+    h.respond(size=request["size"], aspect=request["aspect"], previous={"size": 0.9, "aspect": 0.5625}, config=position)
+    assert h.saves[-1] == {"overlay_vr_size_meters": request["size"], "overlay_vr_aspect": request["aspect"]}
+    assert h.control.active and h.control.draft == position
+    assert "redimensionn\u00e9e" in h.replies[-1][0]
+
+
+def test_resize_outside_limits_is_rejected_without_a_request():
+    h = Harness()
+    h.begin()
+    count = len(h.messages)
+    assert h.control.handle_input("r\u00e9duis la fen\u00eatre horizontalement de 1 m\u00e8tre")
+    assert len(h.messages) == count
+    assert h.replies[-1][1] is True
+
+
 @pytest.mark.parametrize("command,size,curve", [
     ("taille de la fenetre a un metre", 1, 0),
     ("set window size to 50 cm", 0.5, 0),
@@ -319,11 +352,12 @@ def test_commands_only_intercept_placement_requests_outside_a_session():
     "Simonne ajuste la position de la fen\u00eatre de Kovac Next.",
 ])
 def test_reported_stt_transcripts_enter_local_adjustment_instead_of_llm_actions(command):
-    source, methods = chat_methods("submit_input")
+    source, methods = chat_methods("submit_input", "_handle_vr_input")
     namespace = {"show_chat_message": Mock()}
     exec(compile(ast.Module(body=methods, type_ignores=[]), str(source), "exec"), namespace)
     h = Harness()
     chat = SimpleNamespace(vr_adjustment=h.control, event_manager=SimpleNamespace(add_conversation_event=Mock()))
+    chat._handle_vr_input = lambda text: namespace["_handle_vr_input"](chat, text)
     namespace["submit_input"](chat, command)
     assert h.control.active
     assert h.request["operation"] == "begin"
@@ -352,13 +386,14 @@ def test_unrelated_or_negated_requests_are_not_intercepted(command):
     "peux-tu recentrer la vue", "recenter the VR view", "reset the view", "recentre view",
 ])
 def test_recenter_commands_bypass_the_llm_without_changing_overlay_settings(command):
-    source, methods = chat_methods("submit_input")
+    source, methods = chat_methods("submit_input", "_handle_vr_input")
     namespace = {"show_chat_message": Mock()}
     exec(compile(ast.Module(body=methods, type_ignores=[]), str(source), "exec"), namespace)
     h = Harness()
     h.config["ui_actions_var"] = False
     initial = copy.deepcopy(h.config)
     chat = SimpleNamespace(vr_adjustment=h.control, event_manager=SimpleNamespace(add_conversation_event=Mock()))
+    chat._handle_vr_input = lambda text: namespace["_handle_vr_input"](chat, text)
     namespace["submit_input"](chat, command)
     h.recenter.assert_not_called()
     assert h.request["operation"] == "recenter"
@@ -620,7 +655,38 @@ def test_unknown_commands_and_pending_requests_cannot_reach_game_actions():
     assert h.replies[-1][1]
 
 
-def test_native_failures_and_malformed_results_never_save_and_preserve_cancellation():
+@pytest.mark.parametrize("command", [
+    "On fait une grille de 5 par 4.",
+    "Je veux une grille de 5 par 4.",
+    "Je veux une grille de 5 x 4.",
+    "Je veux cinq colonnes et quatre lignes.",
+])
+def test_panel_grid_commands_pass_through_while_adjusting(command):
+    h = Harness()
+    h.begin()
+    count, replies = len(h.messages), len(h.replies)
+    assert not h.control.handle_input(command)
+    assert len(h.messages) == count and len(h.replies) == replies
+    assert h.control.active
+
+
+def test_panel_command_split_by_speech_recognition_is_joined_once():
+    h = Harness()
+    h.begin()
+    assert h.control.handle_input("D\u00e9place le chat en colonne.")
+    assert h.replies[-1][1]
+    assert not h.control.handle_input("4, 2")
+    assert h.control.panel_command == "deplace le chat en colonne 4 2"
+    assert h.control.handle_input("4, 2")
+    assert h.replies[-1][1]
+
+
+@pytest.mark.parametrize("command", ["enregistre la fen\u00eatre", "Enregistre les r\u00e9glages."])
+def test_save_synonyms_validate_the_position(command):
+    h = Harness()
+    h.begin()
+    h.control.handle_input(command)
+    assert h.request["operation"] == "commit"
     h = Harness()
     h.control.handle_input("ajuste la position de la fen\u00eatre")
     h.respond(success=False, error="No active VR GUI")
@@ -705,7 +771,7 @@ def chat_methods(*names):
 
 
 def test_chat_routes_inputs_before_conversation_and_saves_only_the_position_fields():
-    source, methods = chat_methods("submit_input", "_save_vr_position")
+    source, methods = chat_methods("submit_input", "_handle_vr_input", "_save_vr_position")
     messages = []
     saved = []
     namespace = {
@@ -717,9 +783,10 @@ def test_chat_routes_inputs_before_conversation_and_saves_only_the_position_fiel
     exec(compile(ast.Module(body=methods, type_ignores=[]), str(source), "exec"), namespace)
     chat = SimpleNamespace(
         config={"unrelated": "retained"},
-        vr_adjustment=SimpleNamespace(handle_input=Mock(return_value=True)),
+        vr_adjustment=SimpleNamespace(handle_input=Mock(return_value=True), active=False),
         event_manager=SimpleNamespace(add_conversation_event=Mock()),
     )
+    chat._handle_vr_input = lambda text: namespace["_handle_vr_input"](chat, text)
     namespace["submit_input"](chat, "plus haut")
     chat.event_manager.add_conversation_event.assert_not_called()
     chat.vr_adjustment.handle_input.return_value = False

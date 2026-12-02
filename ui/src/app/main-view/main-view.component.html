@@ -2,18 +2,19 @@
     <mat-progress-bar mode="indeterminate" class="toolbar-progress"></mat-progress-bar>
 }
 
-@if (showPanelGenUi) {
-    <div class="vr-panel-genui">
-        <app-gen-ui-render></app-gen-ui-render>
-    </div>
-}
-
 @if (showOverlayChat) {
     <app-overlay-view [chatOnly]="true"></app-overlay-view>
 }
 
 @if (isOverlayInterface && vrAdjustmentActive) {
     <div class="vr-adjustment-frame" aria-hidden="true">
+        @if (isPanelLayout) {
+            @for (cell of vrPanelCells; track $index) {
+                <div class="vr-adjustment-cell"
+                    [style.left.%]="cell.left" [style.top.%]="cell.top"
+                    [style.width.%]="cell.width" [style.height.%]="cell.height"></div>
+            }
+        }
         @if (reducedFramePercent; as percent) {
             <div class="vr-reduced-frame" [style.width.%]="percent" [style.height.%]="percent">
                 <span>{{ 'vrInterface.reducedFrame' | translate: { factor: config?.overlay_vr_gaze_reduction_factor, opacity: reducedOpacityPercent } }}</span>
@@ -63,7 +64,7 @@
                         }
                         @default {
                             @if (pluginViewFor(panel.tab); as view) {
-                                <div class="tab-content-container"><app-plugin-view [view]="view" /></div>
+                                <div class="tab-content-container"><app-plugin-view [view]="view" [panelSubmenu]="panel.submenu" /></div>
                             }
                         }
                     }

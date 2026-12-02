@@ -19,6 +19,8 @@ POSITION_LIMITS = {
 PROFILE_LIMITS = {
     **POSITION_LIMITS,
     "overlay_vr_size_meters": (0.1, 3),
+    # Window height divided by its width; the offscreen page is resized to match.
+    "overlay_vr_aspect": (0.1, 2),
     "overlay_vr_curvature": (0, 0.5),
     "overlay_vr_gaze_reduction_factor": (1, math.inf),
     "overlay_vr_gaze_reduced_opacity": (0.1, 1),
@@ -26,6 +28,7 @@ PROFILE_LIMITS = {
 PROFILE_DEFAULTS = {
     **dict.fromkeys(POSITION_LIMITS, 0.0),
     "overlay_vr_size_meters": 0.9,
+    "overlay_vr_aspect": 0.5625,
     "overlay_vr_curvature": 0.0,
     "overlay_vr_gaze_reduction_factor": 1.0,
     "overlay_vr_gaze_reduced_opacity": 0.25,
@@ -275,6 +278,69 @@ def appearance_request(text: str) -> tuple[str, str] | None:
     return ("size" if (match[1] or match[2]) in ("taille", "size") else "curvature", match[3])
 
 
+_RESIZE_DIRECTIONS = (
+    (r"(?:(?:vers |par )?le |en )?haut|up(?:wards)?", "up"),
+    (r"(?:(?:vers |par )?le |en )?bas|down(?:wards)?", "down"),
+    (r"(?:(?:vers |par |sur )?la |a )?gauche|(?:to the |on the )?left", "left"),
+    (r"(?:(?:vers |par |sur )?la |a )?droite|(?:to the |on the )?right", "right"),
+    (r"verticalement|en hauteur|vertically|in height", "vertical"),
+    (r"horizontalement|en largeur|horizontally|in width", "horizontal"),
+)
+
+
+def resize_request(text: str) -> tuple[int, str, str] | None:
+    """Return (+1 grow / -1 shrink, direction, amount text) for a directional window resize."""
+    text = normalize(text)
+    verb = re.match(
+        r"(?:(agrandi[rst]?|et ?tend(?:s|re)?|etend(?:s|re)?|elargi[rst]?|allonge[rz]?|grandi[rst]?|grow|enlarge|extend|expand|widen|stretch)"
+        r"|(redui[rst]?|reduire|retreci[rst]?|raccourci[rst]?|diminue[rz]?|shrink|reduce))\s+"
+        r"(?:(?:la |l')?(?:fenetre|overlay|interface)(?: vr)?\s+|(?:the )?(?:window|overlay)\s+)?",
+        text,
+    )
+    if not verb:
+        return None
+    rest = text[verb.end():]
+    amount = r"(?:(?:de|by|of)\s+(?P<amount>.+?))"
+    for pattern, direction in _RESIZE_DIRECTIONS:
+        match = (re.fullmatch(rf"(?:{pattern})(?:\s+{amount})?", rest)
+                 or re.fullmatch(rf"{amount}\s+(?:{pattern})", rest))
+        if match:
+            return (1 if verb[1] else -1), direction, match["amount"] or ""
+    return None
+
+
+def resize_dimensions(settings: Mapping[str, float], sign: int, direction: str, amount_text: str) -> dict[str, float]:
+    """Resize one side of the window, keeping the opposite edge fixed, or both sides for an axis."""
+    width = settings["overlay_vr_size_meters"]
+    height = width * settings["overlay_vr_aspect"]
+    horizontal = direction in ("left", "right", "horizontal")
+    if not amount_text:
+        delta = 0.1
+    elif re.search(r"(?:%|pour ?cents?|percent|per cent)$", amount_text):
+        delta = parse_percent(amount_text) / 100 * (width if horizontal else height)
+    else:
+        delta = parse_increment(amount_text, False)
+    if delta <= 0:
+        raise ValueError("Use a positive amount.")
+    delta *= sign
+    shift = {"right": 1, "up": 1, "left": -1, "down": -1}.get(direction, 0) * delta / 2
+    if horizontal:
+        width += delta
+        offset = ("overlay_vr_horizontal_offset", shift)
+    else:
+        height += delta
+        offset = ("overlay_vr_vertical_offset", shift)
+    if width <= 0 or height <= 0:
+        raise ValueError("The window would vanish.")
+    result = {
+        "overlay_vr_size_meters": round(width, 4),
+        "overlay_vr_aspect": round(height / width, 4),
+        offset[0]: round(settings[offset[0]] + offset[1], 4),
+    }
+    validate_profile({**settings, **result})
+    return {**result, "horizontal": (round(shift, 4) if horizontal else 0.0) + 0.0, "vertical": (0.0 if horizontal else round(shift, 4)) + 0.0}
+
+
 class VrOverlayAdjustment:
     def __init__(
         self, *, get_config: Callable[[], Mapping[str, Any]], save: Callable[[dict[str, Any]], None],
@@ -298,6 +364,9 @@ class VrOverlayAdjustment:
         self.saved = False
         self.session_id = ""
         self.french = True
+        # Speech recognition may split "deplace le chat en colonne" / "4 2"; the halves are joined once.
+        self.unrecognized: tuple[float, str] | None = None
+        self.panel_command: str | None = None
         self.lock = threading.RLock()
         self.ship_key: str | None = None
         self.applied_ship_key: str | None = None
@@ -488,23 +557,52 @@ class VrOverlayAdjustment:
                 self.request("begin")
                 return True
             command = normalize(text)
+            previous, self.unrecognized = self.unrecognized, None
             if command in ("annuler", "annule", "annuler la position", "cancel", "cancel adjustment"):
                 self.request("cancel")
-            elif command in ("valider", "valide", "valider la position", "valide la position", "validate position", "confirm position", "save position"):
+            elif command in ("valider", "valide", "valider la position", "valide la position", "validate position", "confirm position", "save position",
+                             "enregistre", "enregistrer", "enregistre la position", "enregistre la fenetre", "enregistre le reglage",
+                             "enregistre les reglages", "sauvegarde", "sauvegarde la position", "sauvegarde les reglages",
+                             "valide les reglages", "valide le reglage", "valide la fenetre", "save settings"):
                 self.request("finish" if self.saved else "commit")
             elif self.saved:
                 self.say("La position est enregistr\u00e9e. Dis valider la position pour terminer, ou annuler.", "The position is saved. Say confirm position to finish, or cancel.", True)
+            elif (resize := resize_request(text)) is not None:
+                try:
+                    dimensions = resize_dimensions({**self.settings(), **self.draft}, *resize)
+                except ValueError:
+                    self.say(
+                        "Redimensionnement impossible : la largeur doit rester entre 0,1 et 3 m\u00e8tres, la hauteur entre un dixi\u00e8me et deux fois la largeur, "
+                        "et la fen\u00eatre dans la zone de placement. Pr\u00e9cise une valeur en centim\u00e8tres ou en pour cent.",
+                        "Cannot resize: the width must stay between 0.1 and 3 metres, the height between a tenth and twice the width, "
+                        "and the window inside the placement area. Give a value in centimetres or percent.", True,
+                    )
+                else:
+                    self.request(
+                        "set_dimensions", size=dimensions["overlay_vr_size_meters"], aspect=dimensions["overlay_vr_aspect"],
+                        horizontal=dimensions["horizontal"], vertical=dimensions["vertical"],
+                    )
             else:
                 try:
                     axis, delta = parse_movement(text)
                 except ValueError:
+                    # Panel commands (grid, placement, size) still work while the canvas is being adjusted.
+                    from .actions.actions_ui import parse_vr_panel_command
+                    if parse_vr_panel_command(text) is not None:
+                        self.panel_command = text
+                        return False
+                    joined = f"{previous[1]} {text}" if previous and self.clock() - previous[0] <= 15 else None
+                    if joined and parse_vr_panel_command(joined) is not None:
+                        self.panel_command = joined
+                        return False
+                    self.unrecognized = (self.clock(), text)
                     self.say(
-                        "Commande non reconnue. Dis plus haut, plus bas, \u00e0 gauche, \u00e0 droite, plus pr\u00e8s, plus loin, "
+                        f"Commande non reconnue\u00a0: \u00ab\u00a0{text}\u00a0\u00bb. Dis plus haut, plus bas, \u00e0 gauche, \u00e0 droite, plus pr\u00e8s, plus loin, "
                         "rotation sur l'axe horizontal ou vertical, avec une valeur optionnelle en m\u00e8tres ou degr\u00e9s. "
-                        "Tu peux aussi dire facteur de r\u00e9duction \u00e0 cinq ou opacit\u00e9 \u00e0 vingt-cinq pour cent. "
+                        "Tu peux aussi dire facteur de r\u00e9duction \u00e0 cinq, opacit\u00e9 \u00e0 vingt-cinq pour cent ou agrandis la fen\u00eatre vers le haut de dix centim\u00e8tres. "
                         "Termine par valider la position ou annuler.",
-                        "Unknown command. Say up, down, left, right, closer, farther, pitch or yaw, optionally with metres or degrees. "
-                        "You can also say set reduction factor to five or set opacity to 25 percent. "
+                        f"Unknown command: \"{text}\". Say up, down, left, right, closer, farther, pitch or yaw, optionally with metres or degrees. "
+                        "You can also say set reduction factor to five, set opacity to 25 percent or grow the window up by ten centimetres. "
                         "Finish with confirm position or cancel.", True,
                     )
                 else:
@@ -589,6 +687,37 @@ class VrOverlayAdjustment:
                     self.say("Ancienne apparence restaur\u00e9e.", "Previous appearance restored.")
                 self.publish()
                 return
+            if operation in ("set_dimensions", "restore_dimensions"):
+                size, aspect, previous, values = message.get("size"), message.get("aspect"), message.get("previous"), message.get("config")
+                try:
+                    base = {**self.settings(), **(values if isinstance(values, dict) else {})}
+                    validate_profile({**base, "overlay_vr_size_meters": size, "overlay_vr_aspect": aspect})
+                    if not isinstance(previous, dict):
+                        raise ValueError("Missing previous dimensions.")
+                    validate_profile({**base, "overlay_vr_size_meters": previous.get("size"), "overlay_vr_aspect": previous.get("aspect")})
+                    if not isinstance(values, dict) or set(values) != set(POSITION_LIMITS):
+                        raise ValueError("Missing window position.")
+                except ValueError as error:
+                    self.say(f"R\u00e9ponse VR invalide : {error}", f"Invalid VR response: {error}", True)
+                    return
+                self.draft = dict(values)
+                if operation == "restore_dimensions":
+                    self.say("Anciennes dimensions restaur\u00e9es.", "Previous dimensions restored.")
+                else:
+                    try:
+                        self.persist({"overlay_vr_size_meters": size, "overlay_vr_aspect": aspect})
+                    except (OSError, ValueError) as error:
+                        self.say(f"Enregistrement impossible : {error}. Restauration des dimensions.", f"Cannot save: {error}. Restoring dimensions.", True)
+                        self.request("restore_dimensions", size=previous["size"], aspect=previous["aspect"], horizontal=0.0, vertical=0.0)
+                    else:
+                        height = size * aspect
+                        french = lambda value: f"{value:.2f}".replace(".", ",")
+                        self.say(
+                            f"Fen\u00eatre redimensionn\u00e9e : {french(size)} \u00d7 {french(height)} m\u00e8tres.",
+                            f"Window resized to {size:.2f} \u00d7 {height:.2f} metres.",
+                        )
+                self.publish()
+                return
             if operation in ("set_reduction", "restore_reduction"):
                 factor = message.get("reduction_factor")
                 previous = message.get("previous_factor")
@@ -641,9 +770,11 @@ class VrOverlayAdjustment:
                     "D'accord. Tu peux dire plus haut, plus bas, \u00e0 gauche, \u00e0 droite, plus pr\u00e8s, plus loin, "
                     "rotation sur l'axe horizontal ou vertical. Les pas par d\u00e9faut sont cinq centim\u00e8tres et cinq degr\u00e9s. "
                     "Tu peux pr\u00e9ciser une valeur en m\u00e8tres, centim\u00e8tres ou degr\u00e9s, ou dire taille de la fen\u00eatre \u00e0 un m\u00e8tre, courbure \u00e0 trente degr\u00e9s, facteur de r\u00e9duction \u00e0 cinq ou opacit\u00e9 \u00e0 vingt-cinq pour cent. "
+                    "Pour changer le format, dis agrandis ou r\u00e9duis la fen\u00eatre vers le haut, le bas, la gauche, la droite, verticalement ou horizontalement, de dix centim\u00e8tres ou de vingt pour cent. "
                     "Termine par valider la position ou annuler.",
                     "Okay. Say up, down, left, right, closer, farther, pitch or yaw. Default steps are five centimetres and five degrees. "
-                    "You can specify metres, centimetres or degrees, or say set window size to one metre, set curvature to thirty degrees, set reduction factor to five or set opacity to 25 percent. Finish with confirm position or cancel.",
+                    "You can specify metres, centimetres or degrees, or say set window size to one metre, set curvature to thirty degrees, set reduction factor to five or set opacity to 25 percent. "
+                    "To change the shape, say grow or shrink the window up, down, left, right, vertically or horizontally by ten centimetres or twenty percent. Finish with confirm position or cancel.",
                 )
             elif operation == "commit":
                 try:

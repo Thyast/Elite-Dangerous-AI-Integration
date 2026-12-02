@@ -12,14 +12,14 @@ function rotateToLocal(vector, rotation) {
   };
 }
 
-export function isLookingAtOverlay(pose, placement, width, curvature = 0) {
+export function isLookingAtOverlay(pose, placement, width, curvature = 0, aspect = 9 / 16) {
   const origin = rotateToLocal({
     x: pose.position.x - placement.position.x,
     y: pose.position.y - placement.position.y,
     z: pose.position.z - placement.position.z,
   }, placement.rotation);
   const direction = rotateToLocal(pose.direction, placement.rotation);
-  const halfHeight = width * 9 / 16 / 2;
+  const halfHeight = width * aspect / 2;
   if (curvature <= 0) {
     if (direction.z >= -1e-6) {
       return false;
@@ -50,7 +50,7 @@ export function isLookingAtOverlay(pose, placement, width, curvature = 0) {
 }
 
 export function createVrGazeZoom({
-  controller, reader, placement, sizeMeters, curvature, reductionFactor = 5, logger,
+  controller, reader, placement, sizeMeters, curvature, aspect = 9 / 16, reductionFactor = 5, logger,
   reducedOpacity = 1, setOpacity = () => true,
   now = () => performance.now(), setIntervalFn = setInterval, clearIntervalFn = clearInterval,
 }) {
@@ -140,7 +140,7 @@ export function createVrGazeZoom({
         }
         const hitWidth = sizeMeters * scale * (focused ? 1.08 : 1);
         const looking = isLookingAtOverlay(
-          pose, placement, hitWidth, controller.curvatureForWidth?.(hitWidth) ?? curvature,
+          pose, placement, hitWidth, controller.curvatureForWidth?.(hitWidth) ?? curvature, aspect,
         );
         if (looking === focused) {
           candidateSince = null;
@@ -233,6 +233,10 @@ export function createVrGazeZoom({
     setReducedOpacity(value) {
       validateReducedOpacity(value);
       reducedOpacity = value;
+    },
+    setAspect(value) {
+      if (!Number.isFinite(value) || value < 0.1 || value > 2) throw new Error('Invalid VR window aspect.');
+      aspect = value;
     },
     setAppearance(width, curve) {
       if (!Number.isFinite(width) || width < 0.1 || width > 3 || !Number.isFinite(curve) || curve < 0 || curve > 0.5) {

@@ -92,6 +92,30 @@ describe("plugin view host", () => {
     expect(fixture.componentInstance.selectedIndex).toBe(1);
   });
 
+  it("renders a restored panel submenu without a matching navigation message", async () => {
+    const messages = new BehaviorSubject({type: "ui", show: "chat"});
+    await TestBed.configureTestingModule({
+      imports: [PluginViewComponent, TranslateModule.forRoot(), NoopAnimationsModule],
+      providers: [
+        {provide: ConfigService, useValue: {getPluginSettingsConfig: () => undefined}},
+        {provide: PluginUIService, useValue: {}},
+        {provide: UIService, useValue: {changeUI$: messages}},
+        {provide: MatSnackBar, useValue: {}},
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(PluginViewComponent);
+    fixture.componentRef.setInput("view", {
+      id: "upgrades", target: "plugin:ship:upgrades", pluginGuid: "ship", label: "Upgrades", sections: [
+        {key: "session", label: "Progress", content: []},
+        {key: "plan", label: "Plan", content: []},
+      ],
+    } satisfies RegisteredUIView);
+    fixture.componentRef.setInput("panelSubmenu", "plan");
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector("[role=tab][aria-selected=true]")?.textContent?.trim()).toBe("Plan");
+  });
+
   it("uses the shared input callback and renderer directly inside a view", async () => {
     const values: Record<string, unknown> = {search: "current"};
     const change = jasmine.createSpy("change").and.callFake((_guid, key, value) => {

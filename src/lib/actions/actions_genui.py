@@ -37,11 +37,8 @@ def describe_display_context(config: Mapping[str, Any] | None) -> str | None:
         if config.get("overlay_vr_full_layout") != "panels":
             return "The overlay is displayed in a VR headset, in front of the cockpit. " + VR_READABILITY_GUIDANCE
         return (
-            "The overlay is displayed in a VR headset as a wide 16:9 canvas anchored around the cockpit. "
-            "COVAS:NEXT panels (chat, plugin views, ...) open on demand in fixed slots of a 3x3 grid and are drawn "
-            "above the generated layer; they are moved and closed by dedicated instant commands, never by you. "
-            "The generated root fills the whole canvas: honor requested corners or edges with fixed positioning "
-            "(for example 'fixed bottom-4 left-4' for bottom left) and keep elements small. " + VR_READABILITY_GUIDANCE
+            "GenUI is disabled in the VR panels layout. COVAS:NEXT panels use dedicated instant actions "
+            "on a 3x3 grid; do not generate, move or close them with GenUI."
         )
     if mode in ("vr", "both"):
         anchor = "anchored in front of the cockpit" if config.get("overlay_vr_anchor") == "world" else "following the head"
@@ -123,6 +120,9 @@ class GenUIManager:
         Returns:
             Status message describing the result
         """
+        config = self.get_config() or {}
+        if config.get('overlay_mode') == 'vr-full' and config.get('overlay_vr_full_layout') == 'panels':
+            raise ValueError('GenUI is disabled in the VR panels layout. Use the instant panel actions instead.')
         if undo:
             if instruction:
                 return "Undo and instruction are mutually exclusive. Provide either undo=true or an instruction."
@@ -364,4 +364,9 @@ def register_genui_actions(
         _generate_ui_action,
         'ui',
         input_template=lambda i, s: "Undoing latest overlay UI version" if i.get('undo', False) else f"Generating UI: {i.get('instruction', '')}",
+        is_enabled=lambda: not (
+            _genui_manager is not None
+            and (_genui_manager.get_config() or {}).get('overlay_mode') == 'vr-full'
+            and (_genui_manager.get_config() or {}).get('overlay_vr_full_layout') == 'panels'
+        ),
     )

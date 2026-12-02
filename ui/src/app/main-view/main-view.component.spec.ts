@@ -14,10 +14,10 @@ import { ChatService } from "../services/chat.service";
 import { ProjectionsService } from "../services/projections.service";
 import { MetricsService } from "../services/metrics.service";
 import { PolicyService } from "../services/policy.service";
-import { UIMessage, UISectionRequest, UIService } from "../services/ui.service";
+import { UIMessage, UIPanelResult, UISectionRequest, UIService } from "../services/ui.service";
 import { PluginUIService } from "../services/plugin-ui.service";
 import { RegisteredUIView } from "../services/plugin-ui";
-import { EMPTY_VR_PANEL_LAYOUT, showVrPanel, VrPanelLayout } from "./vr-panel-layout";
+import { EMPTY_VR_PANEL_LAYOUT, emptyVrPanelLayout, showVrPanel, VrPanelLayout } from "./vr-panel-layout";
 import { TranslateModule } from "@ngx-translate/core";
 import { SettingsMenuComponent } from "../components/settings-menu/settings-menu.component";
 import { MatTabsModule } from "@angular/material/tabs";
@@ -70,6 +70,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
     let visibility: BehaviorSubject<boolean>;
     let adjusting: BehaviorSubject<boolean>;
     let sectionRequests: Subject<UISectionRequest>;
+    let panelResults: Subject<UIPanelResult>;
     let shipInfo: BehaviorSubject<{ ShipIdent: string } | null>;
     let vrPanels: BehaviorSubject<VrPanelLayout>;
     let navigate: jasmine.Spy;
@@ -90,6 +91,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
         visibility = new BehaviorSubject(true);
         adjusting = new BehaviorSubject(false);
         sectionRequests = new Subject<UISectionRequest>();
+        panelResults = new Subject<UIPanelResult>();
         shipInfo = new BehaviorSubject<{ ShipIdent: string } | null>(null);
         vrPanels = new BehaviorSubject<VrPanelLayout>(EMPTY_VR_PANEL_LAYOUT);
         navigate = jasmine.createSpy("showTab");
@@ -119,7 +121,7 @@ describe("full VR interface lifecycle and voice navigation", () => {
                 { provide: UIService, useValue: {
                     changeUI$: messages, showTab: navigate, overlayInterfaceVisible$: visibility,
                     vrAdjustmentActive$: adjusting,
-                    sectionRequests$: sectionRequests, vrPanels$: vrPanels,
+                    sectionRequests$: sectionRequests, vrPanels$: vrPanels, panelResults$: panelResults,
                 } },
                 { provide: PluginUIService, useValue: { views$: views } },
                 { provide: MatSnackBar, useValue: { open: notify } },
@@ -364,7 +366,23 @@ describe("full VR interface lifecycle and voice navigation", () => {
         expect(desktop.overlayInterfaceVisible).toBeTrue();
     });
 
-    it("renders the requested panels in their slots in streamlined VR layout, with GenUI behind them when allowed", () => {
+    it("acknowledges panel requests once from the desktop, never from the overlay", () => {
+        routeData.overlayInterface = false;
+        create();
+        panelResults.next({ request_id: "resize", success: true });
+        expect(tauri.send_command).toHaveBeenCalledWith(jasmine.objectContaining({
+            type: "ui_panel_result", request_id: "resize", success: true,
+        }));
+        fixture.destroy();
+        tauri.send_command.calls.reset();
+        routeData.overlayInterface = true;
+        create();
+        tauri.send_command.calls.reset();
+        panelResults.next({ request_id: "resize", success: true });
+        expect(tauri.send_command).not.toHaveBeenCalled();
+    });
+
+    it("renders fixed-size VR panels and excludes GenUI even when the HUD option is enabled", () => {
         const base = { overlay_mode: "vr-full", overlay_vr_full_layout: "panels", overlay_show_hud: false } as Config;
         configs.next(base);
         views.next([plan]);
@@ -392,10 +410,10 @@ describe("full VR interface lifecycle and voice navigation", () => {
 
         configs.next({ ...base, overlay_show_hud: true });
         fixture.detectChanges();
-        expect(root.querySelector(".vr-panel-genui app-gen-ui-render")).not.toBeNull();
+        expect(root.querySelector("app-gen-ui-render")).toBeNull();
         visibility.next(false);
         fixture.detectChanges();
-        expect(root.querySelector(".vr-panel-genui")).not.toBeNull();
+        expect(root.querySelector("app-gen-ui-render")).toBeNull();
         expect(root.querySelector<HTMLElement>("main")!.style.display).toBe("none");
         expect(root.querySelector("app-overlay-view")).toBeNull();
         expect(root.querySelectorAll(".vr-panel").length).toBe(2);
@@ -483,6 +501,44 @@ describe("full VR interface lifecycle and voice navigation", () => {
         create();
         fixture.detectChanges();
         expect(fixture.nativeElement.querySelector(".vr-adjustment-frame")).toBeNull();
+    });
+
+    it("outlines every VR panel cell only during adjustment and follows the grid live", () => {
+        const config = { overlay_mode: "vr-full", overlay_vr_full_layout: "panels" } as Config;
+        configs.next(config);
+        visibility.next(false);
+        create();
+        const root: HTMLElement = fixture.nativeElement;
+        const cells = () => Array.from(root.querySelectorAll<HTMLElement>(".vr-adjustment-cell"));
+        expect(cells().length).toBe(0);
+
+        adjusting.next(true);
+        fixture.detectChanges();
+        expect(cells().length).toBe(9); // The guides are visible even when no panel is open.
+        expect(getComputedStyle(cells()[0]).borderTopStyle).toBe("dashed");
+        expect(getComputedStyle(cells()[0]).pointerEvents).toBe("none");
+
+        const layout = emptyVrPanelLayout({ columns: 5, rows: 4 });
+        vrPanels.next(showVrPanel(layout, "chat", undefined, "bottom-right", 1, 1));
+        fixture.detectChanges();
+        const resized = cells();
+        expect(resized.length).toBe(20);
+        expect(resized[4].style.top).toBe(resized[0].style.top);
+        expect(resized[5].style.left).toBe(resized[0].style.left);
+        expect(resized[5].style.top).not.toBe(resized[0].style.top);
+        const panel = root.querySelector<HTMLElement>(".vr-panel")!;
+        for (const prop of ["left", "top", "width", "height"] as const) {
+            expect(resized[19].style[prop]).toBe(panel.style[prop]);
+        }
+
+        configs.next({ ...config, overlay_vr_full_layout: "window" });
+        fixture.detectChanges();
+        expect(cells().length).toBe(0);
+
+        configs.next(config);
+        adjusting.next(false);
+        fixture.detectChanges();
+        expect(cells().length).toBe(0);
     });
 
     it("keeps the full interface and assistant running when gaze tracking is unavailable", async () => {

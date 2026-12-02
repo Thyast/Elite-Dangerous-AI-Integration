@@ -34,11 +34,16 @@ import { PluginContentComponent } from "../plugin-content/plugin-content.compone
 export class PluginViewComponent implements OnDestroy {
   private currentView!: RegisteredUIView;
   private requested: Pick<UIMessage, 'show' | 'submenu'> | null = null;
+  private pendingPanelSubmenu?: string;
   @Input({required: true}) set view(view: RegisteredUIView) {
     this.currentView = view;
     this.selectRequestedSection();
   }
   get view(): RegisteredUIView { return this.currentView; }
+  @Input() set panelSubmenu(submenu: string | undefined) {
+    this.pendingPanelSubmenu = submenu;
+    this.selectRequestedSection();
+  }
   private readonly config = inject(ConfigService);
   private readonly plugins = inject(PluginUIService);
   private readonly translate = inject(TranslateService);
@@ -51,12 +56,15 @@ export class PluginViewComponent implements OnDestroy {
   });
 
   private selectRequestedSection(): void {
-    if (this.view && this.requested?.show === this.view.target && this.requested.submenu) {
-      const index = this.view.sections.findIndex(section => section.key === this.requested?.submenu);
-      if (index >= 0) {
-        this.selectedIndex = index;
-        this.requested = null;
-      }
+    if (!this.view) return;
+    const requested = this.requested?.show === this.view.target ? this.requested : null;
+    const submenu = this.pendingPanelSubmenu ?? requested?.submenu;
+    if (submenu === undefined) return;
+    const index = this.view.sections.findIndex(section => section.key === submenu);
+    if (index >= 0) {
+      this.selectedIndex = index;
+      this.pendingPanelSubmenu = undefined;
+      if (requested) this.requested = null;
     }
   }
 

@@ -78,7 +78,13 @@ def ui_actions(monkeypatch):
     ))
     monkeypatch.setattr(actions_ui, 'plugin_manager', None)
     monkeypatch.setattr(actions_ui, 'event_manager', None)
-    monkeypatch.setattr(actions_ui, 'send_message', messages.append)
+    def send(message):
+        request_id = message.get('panel_request_id')
+        messages.append({key: value for key, value in message.items() if key not in ('panel_request_id', 'allow_relocation')})
+        if request_id:
+            actions_ui.handle_ui_panel_result({'request_id': request_id, 'success': True})
+    monkeypatch.setattr(actions_ui, 'send_message', send)
+    monkeypatch.setattr(actions_ui, '_pending_panel_message', None)
     action_manager = actions_ui.ActionManager()
     actions_ui.register_ui_actions(action_manager, None)
     return action_manager, messages, cache
@@ -133,11 +139,71 @@ def register_upgrade_view(manager, guid='upgrades-guid', title='Am\u00e9lioratio
     ('ferme la fen\u00eatre', ('setUIVisibility', {'visible': False})),
     ('masque tout', ('setUIVisibility', {'visible': False})),
     ('Ferme la fen\u00eatre des plombs.', ('closeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('masque les plans du vaisseau', ('hideUIPanel', {'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('enl\u00e8ve le chat', ('hideUIPanel', {'tab': 'chat'})),
     ('mets le plan \u00e0 droite', ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'submenu': 'plans', 'slot': 'right'})),
     ('place le chat', None),
+    ('redimensionne les plans sur deux colonnes et trois lignes',
+     ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'submenu': 'plans', 'columns': 2, 'rows': 3})),
+    ('place le chat au centre sur 1 colonne et 2 lignes',
+     ('showUI', {'tab': 'chat', 'slot': 'center', 'columns': 1, 'rows': 2})),
+    ('place les am\u00e9liorations en haut sur une colonne et deux lignes',
+     ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'slot': 'top', 'columns': 1, 'rows': 2})),
+    ('reduis le statut sur une cellule', ('showUI', {'tab': 'status', 'columns': 1, 'rows': 1})),
+    ('place le chat dans la cellule 3,1', ('showUI', {'tab': 'chat', 'column': 3, 'row': 1})),
+    ('Place le chat en 2x3 dans la cellule 1, 1.',
+     ('showUI', {'tab': 'chat', 'column': 1, 'row': 1, 'columns': 2, 'rows': 3})),
+    ('mets le statut dans la case deux virgule trois en deux par un',
+     ('showUI', {'tab': 'status', 'column': 2, 'row': 3, 'columns': 2, 'rows': 1})),
+    ('agrandis le chat \u00e0 droite', ('resizeUIPanel', {'tab': 'chat', 'direction': 'right', 'cells': 1})),
+    ('\u00e9tends le chat vers le haut de deux cellules', ('resizeUIPanel', {'tab': 'chat', 'direction': 'up', 'cells': 2})),
+    ('r\u00e9duis les am\u00e9liorations par le bas',
+     ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': -1})),
+    ('r\u00e8gle la grille \u00e0 4 colonnes et 3 lignes', ('setUIPanelGrid', {'columns': 4, 'rows': 3})),
+    ('grille 9x2', ('setUIPanelGrid', {'columns': 9, 'rows': 2})),
+    ('On fait une grille de 5 par 4.', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('Je veux un nombre de cellules de 5 par 4.', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('Je veux une grille de 5 par 4.', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('Je veux une grille de 5 x 4.', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('Je veux cinq colonnes et quatre lignes.', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('Je veux une grille de 5 \u00d7 4.', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('cinq colonnes et quatre lignes', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('Je veux 5 par 4', None),
+    ('une grille de 5 colonnes et 4 lignes', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('grille de cinq en largeur et quatre en hauteur', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
+    ('agrandis le chat', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': 1})),
+    ('agrandis les plans du vaisseau', ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 1})),
+    ('\u00c9tant les plans du vaisseau vers le bas,',
+     ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 1})),
+    ('r\u00e9duis le chat', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': -1})),
+    ('D\u00e9cale le chat \u00e0 droite.', ('shiftUIPanel', {'tab': 'chat', 'direction': 'right', 'cells': 1})),
+    ('d\u00e9cale les plans du vaisseau de deux cases vers le bas',
+     ('shiftUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 2})),
+    ("d\u00e9place le chat d'une case \u00e0 gauche", ('shiftUIPanel', {'tab': 'chat', 'direction': 'left', 'cells': 1})),
+    ('d\u00e9cale le chat', None),
+    ('Mets le statut du vaisseau en case 5-4.', ('showUI', {'tab': 'status', 'column': 5, 'row': 4})),
+    ('Mets les plans du vaisseau \u00e0 gauche.',
+     ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'submenu': 'plans', 'slot': 'left'})),
     ('ferme la fen\u00eatre des plongeurs', None),
     ('place une balise \u00e0 gauche', None),
     ('quelle est la progression', None),
+    # Phrases heard in game while adjusting the window.
+    ('agrandit la fen\u00eatre des plans.', ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 1})),
+    ("Agrandi la fen\u00eatre des progr\u00e8s d'am\u00e9lioration.",
+     ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 1})),
+    ('Agrandi le tchat vers le bas.', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': 1})),
+    ('Et tend le chat vers le bas.', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': 1})),
+    ('Et tendre le chat vers le bas.', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': 1})),
+    ('D\u00e9place le chat en colonne 4-2.', ('showUI', {'tab': 'chat', 'column': 4, 'row': 2})),
+    ('place le chat en colonne 4 ligne 2', ('showUI', {'tab': 'chat', 'column': 4, 'row': 2})),
+    ("Place les plans d'am\u00e9lioration en case 1, 2.",
+     ('showUI', {'tab': 'plugin:upgrades-guid:upgrades', 'column': 1, 'row': 2})),
+    ("Affiche les plans d'am\u00e9lioration.", ('showUI', {'tab': 'plugin:upgrades-guid:upgrades'})),
+    ("Affiche l'am\u00e9lioration du vaisseau.", ('showUI', {'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('Masque \u00e0 la fen\u00eatre.', ('setUIVisibility', {'visible': False})),
+    ('Quelles sont les fen\u00eatres affich\u00e9es ?', ('listUIPanels', {})),
+    ('Quelles sont les fen\u00eatres disponibles ?', ('listUIPanels', {})),
+    ('affiche le chat et le statut', None),
 ])
 def test_vr_panel_commands_are_parsed_without_the_llm(manager, ui_actions, monkeypatch, command, expected):
     manager, _ = manager
@@ -155,6 +221,95 @@ def test_vr_panel_commands_are_parsed_without_the_llm(manager, ui_actions, monke
     result = action_manager.runAction(prediction[0], {})
     assert not result['content'].startswith('ERROR:')
     assert len(messages) == 1
+
+
+def test_panel_collision_requires_an_explicit_confirmation(ui_actions, monkeypatch):
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    sent = []
+    def send(message):
+        sent.append(message)
+        actions_ui.handle_ui_panel_result({
+            'request_id': message['panel_request_id'], 'success': message['allow_relocation'],
+            'confirmation_required': not message['allow_relocation'], 'error': 'Occupied by chat.',
+        })
+    monkeypatch.setattr(actions_ui, 'send_message', send)
+    result = actions_ui.show_ui({'tab': 'status', 'slot': 'left', 'columns': 2}, {})
+    assert 'Nothing moved' in result
+    assert len(sent) == 1 and sent[0]['allow_relocation'] is False
+    assert actions_ui.parse_vr_panel_command('confirme le d\u00e9placement des panneaux') == ('confirmUIPanelLayout', {'confirm': True})
+    assert actions_ui.confirm_ui_panel_layout({'confirm': True}, {}) == 'VR panel layout updated.'
+    assert len(sent) == 2 and sent[1]['allow_relocation'] is True and sent[1]['columns'] == 2
+    with pytest.raises(ValueError, match='No current'):
+        actions_ui.confirm_ui_panel_layout({'confirm': True}, {})
+    actions_ui.show_ui({'tab': 'status', 'slot': 'left'}, {})
+    assert 'cancelled' in actions_ui.confirm_ui_panel_layout({'confirm': False}, {})
+    assert len(sent) == 3
+
+
+def test_panels_hidden_by_the_ui_are_reported(ui_actions, monkeypatch):
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    monkeypatch.setattr(actions_ui, 'send_message', lambda message: actions_ui.handle_ui_panel_result(
+        {'request_id': message['panel_request_id'], 'success': True, 'hidden': ['chat']}))
+    assert 'hidden, keeping their place and size: chat' in actions_ui.show_ui({'tab': 'status'}, {})
+
+
+def test_panel_messages_use_plugin_display_names_not_technical_ids(ui_actions, monkeypatch):
+    target = 'plugin:f1d78e6b:upgrades'
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    monkeypatch.setattr(actions_ui, 'plugin_manager', SimpleNamespace(
+        get_ui_targets=lambda: {target: {'label': 'Ship Upgrades', 'sections': []}}))
+    replies = iter([
+        {'success': True},
+        {'success': True, 'hidden': [target]},
+        {'success': False, 'error': f'The {target} panel is not displayed.'},
+    ])
+    monkeypatch.setattr(actions_ui, 'send_message', lambda message: actions_ui.handle_ui_panel_result(
+        {'request_id': message['panel_request_id'], **next(replies)}))
+    assert actions_ui.hide_ui_panel({'tab': target}, {}).startswith('Ship Upgrades panel hidden')
+    assert actions_ui.show_ui({'tab': 'status'}, {}).endswith('size: Ship Upgrades.')
+    with pytest.raises(ValueError, match='The Ship Upgrades panel is not displayed'):
+        actions_ui.shift_ui_panel({'tab': target, 'direction': 'left'}, {})
+
+
+def test_panel_list_names_shown_hidden_and_available_panels(ui_actions, monkeypatch):
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    monkeypatch.setattr(actions_ui, 'send_message', lambda message: actions_ui.handle_ui_panel_result({
+        'request_id': message['panel_request_id'], 'success': True, 'panels': [
+            {'tab': 'chat', 'column': 4, 'row': 2, 'columns': 2, 'rows': 3},
+            {'tab': 'status', 'column': 1, 'row': 1, 'columns': 1, 'rows': 1, 'hidden': True},
+        ]}))
+    result = actions_ui.list_ui_panels({}, {})
+    assert result.startswith('Fen\u00eatres affich\u00e9es : chat (case 4,2, 2x3). Masqu\u00e9es : statut (case 1,1, 1x1). Disponibles : navigation')
+    assert 'chat,' not in result.split('Disponibles')[1]
+
+
+def test_panel_grid_is_saved_only_once_the_ui_applies_it(ui_actions, monkeypatch):
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    saved = []
+    monkeypatch.setattr(actions_ui, 'save_settings', saved.append)
+    def send(message):
+        actions_ui.handle_ui_panel_result({
+            'request_id': message['panel_request_id'], 'success': message['allow_relocation'],
+            'confirmation_required': True, 'error': 'Occupied by chat.',
+        })
+    monkeypatch.setattr(actions_ui, 'send_message', send)
+    assert 'Nothing moved' in actions_ui.set_ui_panel_grid({'columns': 2, 'rows': 2}, {})
+    assert saved == []
+    actions_ui.confirm_ui_panel_layout({'confirm': True}, {})
+    assert saved == [{'overlay_vr_panel_grid_columns': 2, 'overlay_vr_panel_grid_rows': 2}]
+    with pytest.raises(ValueError, match='between 1 and 9'):
+        actions_ui.set_ui_panel_grid({'columns': 10, 'rows': 2}, {})
+
+
+def test_panel_layout_requires_acknowledgement_and_valid_cell_dimensions(ui_actions, monkeypatch):
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    monkeypatch.setattr(actions_ui, 'send_message', lambda message: None)
+    monkeypatch.setattr(actions_ui, '_section_timeout', 0)
+    with pytest.raises(TimeoutError, match='No success'):
+        actions_ui.show_ui({'tab': 'chat'}, {})
+    for value in (0, 10, True, 1.5):
+        with pytest.raises(ValueError, match='columns'):
+            actions_ui.show_ui({'tab': 'chat', 'columns': value}, {})
 
 
 def test_vr_panel_actions_send_layout_messages_and_exist_only_in_the_panels_layout(manager, ui_actions, monkeypatch):

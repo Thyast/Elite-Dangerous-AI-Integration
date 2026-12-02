@@ -11,6 +11,7 @@ const fields = {
 const profileFields = {
   ...Object.fromEntries(Object.values(fields).map(([option, key, min, max]) => [key, [option, min, max]])),
   overlay_vr_size_meters: ['vrSizeMeters', 0.1, 3],
+  overlay_vr_aspect: ['vrAspect', 0.1, 2],
   overlay_vr_curvature: ['vrCurvature', 0, 0.5],
   overlay_vr_gaze_reduction_factor: ['vrGazeReductionFactor', 1, Infinity],
   overlay_vr_gaze_reduced_opacity: ['vrGazeReducedOpacity', 0.1, 1],
@@ -27,8 +28,8 @@ export function getOverlayPlacement(vrAnchor, vrSizeMeters, horizontalOffset = 0
   };
 }
 
-export function createVrPlacementAdjustment({ controller, options, placement, gazeZoom, readHeadPose }) {
-  let current = { ...options };
+export function createVrPlacementAdjustment({ controller, options, placement, gazeZoom, readHeadPose, setAspect }) {
+  let current = { vrAspect: 9 / 16, ...options };
   let original = null;
   let prepared = false;
   let active = false;
@@ -55,6 +56,11 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
     origin = nextOrigin;
   }
 
+  function applyAspect(aspect) {
+    if (setAspect?.(aspect) === false) throw new Error('The VR window could not change its shape.');
+    gazeZoom?.setAspect?.(aspect);
+  }
+
   async function applyProfile(values) {
     if (current.vrContent !== 'interface') throw new Error('Ship profiles require the full VR window.');
     if (active) throw new Error('Finish or cancel the current adjustment before switching ship profiles.');
@@ -73,6 +79,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
         throw new Error('The VR runtime rejected the profile size or curvature.');
       }
       gazeZoom?.setAppearance(next.vrSizeMeters, next.vrCurvature);
+      applyAspect(next.vrAspect);
       gazeZoom?.setReducedOpacity(next.vrGazeReducedOpacity);
       await gazeZoom?.setReductionFactor(next.vrGazeReductionFactor);
       if (generation !== startedGeneration) throw new Error('The VR overlay closed while applying a ship profile.');
@@ -82,6 +89,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
         throw new Error(`VR profile failed and its appearance could not be restored: ${error.message}`);
       }
       gazeZoom?.setAppearance(previous.vrSizeMeters, previous.vrCurvature ?? 0);
+      applyAspect(previous.vrAspect);
       gazeZoom?.setReducedOpacity(previous.vrGazeReducedOpacity ?? 0.25);
       await gazeZoom?.setReductionFactor(previous.vrGazeReductionFactor ?? 1);
       throw error;
@@ -114,7 +122,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
     }
   }
 
-  function handle({ operation, axis, delta, factor, opacity, config: profile, size, curvature, session_id: requestedSession }) {
+  function handle({ operation, axis, delta, factor, opacity, config: profile, size, curvature, aspect, horizontal, vertical, session_id: requestedSession }) {
     if (recentering) throw new Error('A VR recenter is already in progress.');
     if (operation === 'recenter') return recenter();
     if (operation === 'apply_profile') return applyProfile(profile);
@@ -140,6 +148,39 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
       current.vrSizeMeters = size;
       current.vrCurvature = curvature;
       return { active, size, curvature, previous };
+    }
+    if (operation === 'set_dimensions' || operation === 'restore_dimensions') {
+      if (!Number.isFinite(size) || size < 0.1 || size > 3 || !Number.isFinite(aspect) || aspect < 0.1 || aspect > 2
+        || !Number.isFinite(horizontal) || !Number.isFinite(vertical)) {
+        throw new Error('VR width must be between 0.1 and 3 metres and its height between 0.1 and 2 times the width.');
+      }
+      const shifting = horizontal !== 0 || vertical !== 0;
+      if (shifting && (!active || prepared || sessionId !== requestedSession)) {
+        throw new Error('Resize the window from one side during an active adjustment.');
+      }
+      const offsets = {
+        vrHorizontalOffset: Math.round((current.vrHorizontalOffset + horizontal) * 1e6) / 1e6,
+        vrVerticalOffset: Math.round((current.vrVerticalOffset + vertical) * 1e6) / 1e6,
+      };
+      for (const [option, , min, max] of [fields.horizontal, fields.vertical]) {
+        if (offsets[option] < min || offsets[option] > max) throw new Error('The resized VR window would leave the placement area.');
+      }
+      const previous = { size: current.vrSizeMeters, aspect: current.vrAspect };
+      const curve = current.vrCurvature ?? 0;
+      if (!controller.setSizeMeters(size)) throw new Error('The VR runtime rejected the window size.');
+      try {
+        applyAspect(aspect);
+        gazeZoom?.setAppearance(size, curve);
+        if (shifting) apply({ ...current, ...offsets });
+      } catch (error) {
+        if (!controller.setSizeMeters(previous.size)) throw new Error(`VR resize failed and could not be restored: ${error.message}`);
+        applyAspect(previous.aspect);
+        gazeZoom?.setAppearance(previous.size, curve);
+        throw error;
+      }
+      current.vrSizeMeters = size;
+      current.vrAspect = aspect;
+      return { active, size, aspect, previous, config: config() };
     }
     if (operation === 'set_reduction' || operation === 'restore_reduction') {
       if (!Number.isFinite(factor) || factor < 1) throw new Error('The area reduction factor must be a finite number of at least 1.');
@@ -196,6 +237,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
             vrGazeReductionFactor: current.vrGazeReductionFactor,
             vrGazeReducedOpacity: current.vrGazeReducedOpacity,
             vrSizeMeters: current.vrSizeMeters,
+            vrAspect: current.vrAspect,
             vrCurvature: current.vrCurvature,
           });
         }

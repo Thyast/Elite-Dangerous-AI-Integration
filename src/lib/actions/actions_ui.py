@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import re
 import threading
+import time
 import unicodedata
 import uuid
 
@@ -23,6 +24,10 @@ _section_requests: dict[str, tuple[threading.Event, dict]] = {}
 _section_lock = threading.Lock()
 _section_timeout = 5
 get_config: Callable[[], Mapping[str, Any] | None] = lambda: None
+_panel_requests: dict[str, tuple[threading.Event, dict]] = {}
+_panel_lock = threading.Lock()
+_pending_panel_message: tuple[float, dict] | None = None
+save_settings: Callable[[dict[str, Any]], None] = lambda values: None
 
 
 def _section_prefills():
@@ -150,8 +155,58 @@ _SLOT_PHRASES = sorted({
                      'in the middle', 'center', 'centre', 'middle'), 'center'),
 }.items(), key=lambda item: -len(item[0]))
 _PLACE_VERBS = ('place', 'mets', 'met', 'mettre', 'deplace', 'bouge', 'positionne', 'range', 'move', 'put')
+# Speech recognition often writes the imperative as another form ("agrandit", "agrandi") or splits "etends"
+# into "etant" or "et tend".
+_GROW_VERBS = ('agrandis', 'agrandir', 'agrandit', 'agrandi', 'etends', 'etend', 'etendre', 'etant', 'et tends',
+               'et tend', 'et tendre', 'elargis', 'elargit', 'elargi', 'allonge', 'extend', 'grow',
+               'expand', 'enlarge')
+_SHRINK_VERBS = ('reduis', 'reduire', 'reduit', 'reduits', 'retrecis', 'retrecit', 'retreci', 'diminue', 'shrink',
+                 'reduce')
+_SIZE_VERBS = ('redimensionne', 'resize', *_GROW_VERBS, *_SHRINK_VERBS)
+# Shift keeps the size: "decale le chat a droite" moves it one cell, "mets le chat a droite" places it in the right slot.
+_SHIFT_VERBS = ('decale', 'decaler', 'glisse', 'pousse', 'shift', 'nudge', 'slide')
+MAX_VR_PANEL_GRID = 9
+_NUMBER_WORDS = {'un': 1, 'une': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5, 'six': 6, 'sept': 7, 'huit': 8,
+                 'neuf': 9, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'seven': 7, 'eight': 8, 'nine': 9}
+_N = r'([1-9]|' + '|'.join(_NUMBER_WORDS) + ')'
+# "2 colonnes et 3 lignes", "2x3", "deux par trois": width first, then height.
+_COLUMN_ROWS = rf'{_N} (?:colonnes?|columns?) (?:(?:et|and|par|by|sur) )?{_N} (?:lignes?|rows?)'
+_SPAN = (rf'(?:{_COLUMN_ROWS}'
+         rf'|{_N} (?:en largeur|de large|wide) (?:(?:et|and|par|by|sur) )?{_N} (?:en hauteur|de haut|high|tall)'
+         rf'|{_N} ?(?:x|par|fois|by|sur) ?{_N}(?: cellules?| cells?)?)')
+_SIZE_SUFFIX = re.compile(rf' (?:(?:sur|to|en|de|in|as|of) )?{_SPAN}$')
+_SINGLE_CELL_SUFFIX = re.compile(r' (?:sur|to|en|as) (?:une|un|1|one) (?:cellule|cell)$')
+# "dans la cellule 3,1": X counted from the left, then Y from the top.
+# "en colonne 4-2" or "en colonne 4 ligne 2" are spoken for cells too.
+_CELL_SUFFIX = re.compile(rf' (?:(?:dans|a|en|sur|at|in|to|into) )?(?:la |the )?'
+                          rf'(?:cellule|case|cell|colonne|column|position|emplacement) {_N}'
+                          rf'(?: (?:virgule|comma|et|and))?(?: (?:ligne|rangee|row))? {_N}$')
+_LIST_COMMAND = re.compile(
+    r'(?:quelles? (?:sont )?(?:les )?|liste (?:les )?|donne moi (?:la liste des |les )?|list (?:the )?|which |what )'
+    r'(?:fenetres|panneaux|panels|windows)(?: .*)?')
+_AMOUNT_SUFFIX = re.compile(rf' (?:de|d|by|of) {_N} (?:cellules?|cells?|cases?|colonnes?|columns?|lignes?|rows?)$')
+_DIRECTION_PHRASES = sorted({
+    **dict.fromkeys(('a droite', 'vers la droite', 'sur la droite', 'par la droite', 'to the right', 'on the right',
+                     'right', 'rightwards'), 'right'),
+    **dict.fromkeys(('a gauche', 'vers la gauche', 'sur la gauche', 'par la gauche', 'to the left', 'on the left',
+                     'left', 'leftwards'), 'left'),
+    **dict.fromkeys(('en haut', 'vers le haut', 'par le haut', 'up', 'upwards', 'at the top', 'to the top', 'top'), 'up'),
+    **dict.fromkeys(('en bas', 'vers le bas', 'par le bas', 'down', 'downwards', 'at the bottom', 'to the bottom',
+                     'bottom'), 'down'),
+}.items(), key=lambda item: -len(item[0]))
+_GRID_COMMAND = re.compile(
+    r'(?:(?:on fait|on met|on passe|fais|faisons|je veux|je voudrais|j aimerais|il me faut|donne moi|mets moi'
+    r'|i want|i d like|give me|let s use|let s make) )?'
+    r'(?:(?:regle|regler|mets|met|fixe|passe|change|configure|set|make|use)(?: a| en)? )?'
+    r'(?:la |le |une |un |the |a )?(?:(?:panel|panels) )?'
+    r'(?:(?:grille|quadrillage|grid|nombre de (?:cellules|cases)|number of cells|decoupage)'
+    r'(?: (?:des|de|of) (?:panneaux|fenetres|panels|windows))?'
+    rf'(?: (?:a|sur|en|de|to|at|with|of|in))? {_SPAN}|{_COLUMN_ROWS})'
+)
 _SHOW_VERBS = ('affiche', 'montre', 'ouvre', 'show', 'open', 'display')
-_CLOSE_VERBS = ('ferme', 'masque', 'cache', 'enleve', 'retire', 'close', 'hide', 'remove')
+_CLOSE_VERBS = ('ferme', 'close')
+_HIDE_VERBS = ('masque', 'cache', 'enleve', 'retire', 'hide', 'remove')
+_SHIP_QUALIFIERS = ('du vaisseau', 'de mon vaisseau', 'du vaisseau actuel', 'of the ship', 'of my ship')
 _WINDOW_WORDS = ('la fenetre', 'fenetre', 'le panneau', 'panneau', "l onglet", 'onglet', 'le sous onglet',
                  'the window', 'window', 'the panel', 'panel', 'the tab', 'tab')
 _LINKS = ('de la', 'des', 'du', 'de', 'd', 'of the', 'of')
@@ -159,7 +214,7 @@ _ARTICLES = ('les', 'le', 'la', 'l', 'mes', 'mon', 'ma', 'the', 'my')
 _CLOSE_ALL = {'', 'tout', 'tous les panneaux', 'toutes les fenetres', 'les fenetres', 'les panneaux', 'gui', 'la gui',
               'all', 'everything', 'all panels', 'all windows'}
 _BUILTIN_PANEL_NAMES = {
-    'chat': ('chat',), 'discussion': ('chat',), 'conversation': ('chat',),
+    'chat': ('chat',), 'tchat': ('chat',), 'discussion': ('chat',), 'conversation': ('chat',),
     'statut': ('status',), 'etat': ('status',), 'status': ('status',),
     'navigation': ('navigation',), 'route': ('navigation', 'route'),
     'stockage': ('storage',), 'storage': ('storage',), 'cargaison': ('storage', 'cargo'),
@@ -175,6 +230,7 @@ _BUILTIN_PANEL_NAMES = {
 def _plain(text: str) -> str:
     text = ''.join(char for char in unicodedata.normalize('NFKD', text.casefold()) if not unicodedata.combining(char))
     text = re.sub(r"['\u2019\-]", ' ', text)
+    text = text.replace('\u00d7', ' x ')
     text = re.sub(r'[^\w\s:]', ' ', text)
     return re.sub(r'\s+', ' ', text).strip()
 
@@ -217,6 +273,20 @@ def _vr_panel_names() -> dict[str, set[tuple[str, ...]]]:
 
 # Words that speech recognition commonly substitutes for panel names; only tried when the heard name matches nothing.
 _MISHEARD_PANEL_WORDS = {'plombs': 'plans', 'plomb': 'plans', 'plan': 'plans'}
+_NAME_FILLERS = frozenset(('le', 'la', 'les', 'l', 'de', 'd', 'du', 'des', 'a', 'au', 'aux', 'mon', 'ma', 'mes',
+                           'vaisseau', 'the', 'of', 'my'))
+
+
+def _name_key(text: str) -> str:
+    """'les plans d'amelioration' and 'plan amelioration' share a key: no articles, links or plural s."""
+    return ' '.join(word[:-1] if len(word) > 3 and word.endswith('s') else word
+                    for word in text.split() if word not in _NAME_FILLERS)
+
+
+def _single_tab(targets) -> tuple[str, ...] | None:
+    if not targets or len({target[0] for target in targets}) != 1:
+        return None
+    return next(iter(targets)) if len(targets) == 1 else (next(iter(targets))[0],)
 
 
 def _resolve_panel(subject: str) -> tuple[str, ...] | None:
@@ -225,10 +295,27 @@ def _resolve_panel(subject: str) -> tuple[str, ...] | None:
     if not targets:
         targets = names.get(' '.join(_MISHEARD_PANEL_WORDS.get(word, word) for word in subject.split()))
     if not targets:
+        # "les plans du vaisseau": the ship qualifier is implicit for every panel.
+        for suffix in _SHIP_QUALIFIERS:
+            if subject.endswith(' ' + suffix):
+                return _resolve_panel(subject[:-len(suffix) - 1])
+        return _resolve_loose_panel(names, subject)
+    return _single_tab(targets)
+
+
+def _resolve_loose_panel(names: dict[str, set[tuple[str, ...]]], subject: str) -> tuple[str, ...] | None:
+    """Variants such as 'les plans d'amelioration' or 'l'amelioration du vaisseau' still name one panel."""
+    keys: dict[str, set[tuple[str, ...]]] = {}
+    for name, targets in names.items():
+        keys.setdefault(_name_key(name), set()).update(targets)
+    key = _name_key(subject)
+    if not key:
         return None
-    if len({target[0] for target in targets}) != 1:
-        return None
-    return next(iter(targets)) if len(targets) == 1 else (next(iter(targets))[0],)
+    if key in keys:
+        return _single_tab(keys[key])
+    # Each recognised word must point to the same panel; the whole plugin window is meant, not one submenu.
+    tabs = {target[0] for word in key.split() for target in keys.get(word, ())}
+    return (next(iter(tabs)),) if len(tabs) == 1 else None
 
 
 def vr_panels_layout_active() -> bool:
@@ -236,33 +323,193 @@ def vr_panels_layout_active() -> bool:
     return config.get('overlay_mode') == 'vr-full' and config.get('overlay_vr_full_layout') == 'panels'
 
 
+def _number(value: str) -> int:
+    return int(value) if value.isdigit() else _NUMBER_WORDS[value]
+
+
+def _numbers(match: re.Match) -> list[int]:
+    return [_number(value) for value in match.groups() if value is not None]
+
+
+def _strip_phrase(text: str, phrases) -> tuple[str, str | None]:
+    for phrase, value in phrases:
+        if text.endswith(' ' + phrase):
+            return text[:-len(phrase) - 1].strip(), value
+    return text, None
+
+
+def _parse_edge_resize(verb: str, rest: str) -> tuple[str, dict] | None:
+    """'agrandis le chat a droite', 'reduis les plans par le haut de deux cellules'; the bottom edge by default."""
+    cells, direction, target = _parse_directed(rest)
+    if target is None:
+        return None
+    return 'resizeUIPanel', {'tab': target[0], 'direction': direction or 'down',
+                             'cells': -cells if verb in _SHRINK_VERBS else cells}
+
+
+def _parse_directed(rest: str) -> tuple[int, str | None, tuple[str, ...] | None]:
+    """Panel, optional direction and optional cell count, in either order: 'le chat a droite de deux cases'."""
+    cells = 1
+    amount = _AMOUNT_SUFFIX.search(rest)
+    if amount:
+        cells, rest = _numbers(amount)[0], rest[:amount.start()]
+    rest, direction = _strip_phrase(rest, _DIRECTION_PHRASES)
+    if not amount and (amount := _AMOUNT_SUFFIX.search(rest)):
+        cells, rest = _numbers(amount)[0], rest[:amount.start()]
+    return cells, direction, _resolve_panel(_panel_subject(rest))
+
+
+def _parse_shift(rest: str) -> tuple[str, dict] | None:
+    cells, direction, target = _parse_directed(rest)
+    if direction is None or target is None:
+        return None
+    return 'shiftUIPanel', {'tab': target[0], 'direction': direction, 'cells': cells}
+
+
 def parse_vr_panel_command(user_input: str) -> tuple[str, dict] | None:
     """Recognise 'place the chat on the left', 'show the progress at the top right' or 'close the chat'."""
     text = _plain(user_input)
-    verb = next((verb for verb in (*_PLACE_VERBS, *_SHOW_VERBS, *_CLOSE_VERBS)
+    if text in ('confirme le deplacement des panneaux', 'confirme le deplacement', 'confirm panel movement'):
+        return 'confirmUIPanelLayout', {'confirm': True}
+    if text in ('annule le deplacement des panneaux', 'annule le deplacement', 'cancel panel movement'):
+        return 'confirmUIPanelLayout', {'confirm': False}
+    if grid := _GRID_COMMAND.fullmatch(text):
+        columns, rows = _numbers(grid)
+        return 'setUIPanelGrid', {'columns': columns, 'rows': rows}
+    if _LIST_COMMAND.fullmatch(text):
+        return 'listUIPanels', {}
+    verb = next((verb for verb in (*_PLACE_VERBS, *_SHOW_VERBS, *_CLOSE_VERBS, *_HIDE_VERBS, *_SIZE_VERBS, *_SHIFT_VERBS)
                  if text == verb or text.startswith(verb + ' ')), None)
     if verb is None:
         return None
     rest = text[len(verb):].strip()
-    if verb in _CLOSE_VERBS:
+    if verb in _SHIFT_VERBS:
+        return _parse_shift(rest)
+    # "deplace le chat d'une case a droite": a cell count makes a placement verb a shift.
+    if verb in _PLACE_VERBS and (_AMOUNT_SUFFIX.search(rest) or _AMOUNT_SUFFIX.search(
+            _strip_phrase(rest, _DIRECTION_PHRASES)[0])) and (shift := _parse_shift(rest)):
+        return shift
+    if verb in (*_CLOSE_VERBS, *_HIDE_VERBS):
+        # "masque a la fenetre": speech recognition inserts "a".
+        rest = _strip_prefixes(rest, ('a',)) if rest.startswith('a la ') else rest
         subject = _panel_subject(rest)
         if subject in _CLOSE_ALL or rest in _CLOSE_ALL:
             return 'setUIVisibility', {'visible': False}
         target = _resolve_panel(subject)
-        return ('closeUIPanel', {'tab': target[0]}) if target else None
-    slot = None
-    for phrase, candidate in _SLOT_PHRASES:
-        if rest.endswith(' ' + phrase):
-            rest, slot = rest[:-len(phrase) - 1].strip(), candidate
+        action = 'closeUIPanel' if verb in _CLOSE_VERBS else 'hideUIPanel'
+        return (action, {'tab': target[0]}) if target else None
+    # Size and position may be spoken in either order: "en 2x3 dans la cellule 1,1" or "en haut a gauche en 2x3".
+    dimensions, position = {}, {}
+    while True:
+        if not dimensions and (size := _SIZE_SUFFIX.search(rest)):
+            columns, rows = _numbers(size)
+            dimensions, rest = {'columns': columns, 'rows': rows}, rest[:size.start()]
+        elif not dimensions and (single := _SINGLE_CELL_SUFFIX.search(rest)):
+            dimensions, rest = {'columns': 1, 'rows': 1}, rest[:single.start()]
+        elif not position and (cell := _CELL_SUFFIX.search(rest)):
+            column, row = _numbers(cell)
+            position, rest = {'column': column, 'row': row}, rest[:cell.start()]
+        elif not position and verb not in _SIZE_VERBS and (slot := _strip_phrase(rest, _SLOT_PHRASES))[1]:
+            rest, position = slot[0], {'slot': slot[1]}
+        else:
             break
-    if slot is None and verb in _PLACE_VERBS:
+    if verb in _SIZE_VERBS and not dimensions:
+        return _parse_edge_resize(verb, rest) if verb in (*_GROW_VERBS, *_SHRINK_VERBS) else None
+    if not position and verb in _PLACE_VERBS:
         return None
     target = _resolve_panel(_panel_subject(rest))
     if target is None:
         return None
-    arguments = {'tab': target[0], **({'submenu': target[1]} if len(target) > 1 else {}),
-                 **({'slot': slot} if slot else {})}
+    arguments = {'tab': target[0], **({'submenu': target[1]} if len(target) > 1 else {}), **position, **dimensions}
     return 'showUI', arguments
+
+
+def handle_ui_panel_result(message: dict) -> None:
+    with _panel_lock:
+        pending = _panel_requests.get(message.get('request_id'))
+        if pending is None:
+            log('warn', 'Ignoring an outdated VR panel result.')
+            return
+        pending[1].update(message)
+        pending[0].set()
+
+
+def _request_panel_layout(message: dict, allow_relocation: bool = False) -> Any:
+    global _pending_panel_message
+    if (message.get('panel') or {}).get('operation') != 'list':
+        _pending_panel_message = None
+    request_id = uuid.uuid4().hex
+    event, result = threading.Event(), {}
+    with _panel_lock:
+        _panel_requests[request_id] = (event, result)
+    try:
+        send_message({**message, 'panel_request_id': request_id, 'allow_relocation': allow_relocation})
+        if not event.wait(_section_timeout):
+            raise TimeoutError('The UI did not confirm the panel layout. No success can be confirmed.')
+        if result.get('success') is True:
+            panel = message.get('panel') or {}
+            if panel.get('operation') == 'list':
+                return result
+            hidden = [_panel_name(tab) for tab in result.get('hidden') or []]
+            note = f" These panels were hidden, keeping their place and size: {', '.join(hidden)}." if hidden else ''
+            if panel.get('operation') == 'grid':
+                save_settings({'overlay_vr_panel_grid_columns': panel['columns'],
+                               'overlay_vr_panel_grid_rows': panel['rows']})
+                return f"VR panel grid set to {panel['columns']} columns and {panel['rows']} rows.{note}"
+            return f'VR panel layout updated.{note}'
+        if result.get('confirmation_required') is True and not allow_relocation:
+            _pending_panel_message = (time.monotonic(), message)
+            return (f"Nothing moved. {_readable_panels(result.get('error', 'Requested cells are occupied.'))} "
+                    "Ask the Commander to say 'confirme le deplacement des panneaux' or 'annule le deplacement'.")
+        raise ValueError(_readable_panels(result.get('error', 'The UI could not change the panel layout.')))
+    finally:
+        with _panel_lock:
+            _panel_requests.pop(request_id, None)
+
+
+def confirm_ui_panel_layout(obj, projected_states):
+    global _pending_panel_message
+    confirm = (obj or {}).get('confirm')
+    if not isinstance(confirm, bool):
+        raise ValueError('confirm must be a boolean.')
+    pending, _pending_panel_message = _pending_panel_message, None
+    if pending is None or time.monotonic() - pending[0] > 120 or not vr_panels_layout_active():
+        raise ValueError('No current panel movement is awaiting confirmation. Repeat the placement request.')
+    if not confirm:
+        return 'Panel movement cancelled. Nothing moved.'
+    return _request_panel_layout(pending[1], allow_relocation=True)
+
+
+def _grid_number(obj, key: str, minimum: int = 1) -> int | None:
+    value = (obj or {}).get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= MAX_VR_PANEL_GRID:
+        raise ValueError(f'{key} must be an integer between {minimum} and {MAX_VR_PANEL_GRID}.')
+    if not vr_panels_layout_active():
+        raise ValueError('Cells are only available in the VR panels layout.')
+    return value
+
+
+def _panel_dimensions(obj) -> dict:
+    return {key: value for key in ('columns', 'rows') if (value := _grid_number(obj, key)) is not None}
+
+
+def _panel_position(obj, required: bool = False) -> dict:
+    """Either a named slot, or a one-based target cell: column counted from the left, row from the top."""
+    slot = (obj or {}).get('slot')
+    cell = {key: value for key in ('column', 'row') if (value := _grid_number(obj, key)) is not None}
+    if slot is not None and cell:
+        raise ValueError('Give either slot or column/row, not both.')
+    if slot is not None:
+        if slot not in VR_PANEL_SLOTS:
+            raise ValueError(f"Unknown slot '{slot}'. Expected one of: {', '.join(VR_PANEL_SLOTS)}.")
+        return {'slot': slot}
+    if cell and len(cell) != 2:
+        raise ValueError('A target cell needs both column and row.')
+    if required and not cell:
+        raise ValueError('slot or column/row is required.')
+    return cell
 
 
 def predict_vr_panel_action(
@@ -340,7 +587,7 @@ def configure_plugin_ui(manager, action_manager):
         'The plugin labels and their keys are listed in the tab description. '
         'For a display request use showUI, not a plugin operation that calculates or modifies data.'
     )
-    for name in ('placeUIPanel', 'closeUIPanel'):
+    for name in ('placeUIPanel', 'closeUIPanel', 'hideUIPanel', 'resizeUIPanel', 'shiftUIPanel'):
         action = action_manager.actions.get(name)
         if action is not None:
             action['tool']['function']['parameters']['properties']['tab']['enum'] = properties['tab']['enum']
@@ -487,25 +734,25 @@ def show_ui(obj, projected_states):
     if tab == 'station':
         checkStatus(projected_states, {'Docked': False})
 
-    slot = (obj or {}).get('slot')
-    if slot is not None and slot not in VR_PANEL_SLOTS:
-        raise ValueError(f"Unknown slot '{slot}'. Expected one of: {', '.join(VR_PANEL_SLOTS)}.")
-
     message = {
         "type": "ui",
         "show": tab,
     }
     if submenu:
         message["submenu"] = submenu
-    if slot:
-        message["slot"] = slot
+    message.update(_panel_position(obj))
+    message.update(_panel_dimensions(obj))
+    if vr_panels_layout_active():
+        return _request_panel_layout(message)
     send_message(message)
 
-    return f"{tab.capitalize()}{f' ({submenu})' if submenu else ''} is now being displayed"
+    return f"{_panel_name(tab).capitalize()}{f' ({submenu})' if submenu else ''} is now being displayed"
 
 
 def set_ui_visibility(obj, projected_states):
     """Switch the full VR interface between its GUI and transient chat."""
+    global _pending_panel_message
+    _pending_panel_message = None
     visible = (obj or {}).get('visible')
     if not isinstance(visible, bool):
         raise ValueError("visible must be a boolean.")
@@ -514,23 +761,121 @@ def set_ui_visibility(obj, projected_states):
 
 
 def place_ui_panel(obj, projected_states):
-    """Move a streamlined VR panel to a fixed slot, opening it if needed."""
-    tab, slot = (obj or {}).get('tab'), (obj or {}).get('slot')
+    """Move a streamlined VR panel to a slot or a target cell, opening it if needed."""
+    tab = (obj or {}).get('tab')
     if not isinstance(tab, str) or not tab:
         raise ValueError("tab is required.")
-    if slot not in VR_PANEL_SLOTS:
-        raise ValueError(f"Unknown slot '{slot}'. Expected one of: {', '.join(VR_PANEL_SLOTS)}.")
-    send_message({"type": "ui", "panel": {"operation": "place", "tab": tab, "slot": slot}})
-    return f"{tab} panel placed: {slot}"
+    return _request_panel_layout({
+        "type": "ui", "panel": {"operation": "place", "tab": tab, **_panel_position(obj, required=True)},
+        **_panel_dimensions(obj),
+    })
+
+
+def resize_ui_panel(obj, projected_states):
+    """Grow (positive cells) or shrink (negative cells) one side of a displayed VR panel."""
+    tab, direction, cells = ((obj or {}).get(key) for key in ('tab', 'direction', 'cells'))
+    if not isinstance(tab, str) or not tab:
+        raise ValueError("tab is required.")
+    if direction not in ('left', 'right', 'up', 'down'):
+        raise ValueError("direction must be left, right, up or down.")
+    if cells is None:
+        cells = 1
+    if isinstance(cells, bool) or not isinstance(cells, int) or cells == 0 or abs(cells) >= MAX_VR_PANEL_GRID:
+        raise ValueError(f"cells must be a non-zero integer between -{MAX_VR_PANEL_GRID - 1} and {MAX_VR_PANEL_GRID - 1}.")
+    return _request_panel_layout({
+        "type": "ui", "panel": {"operation": "resize", "tab": tab, "direction": direction, "cells": cells},
+    })
+
+
+def shift_ui_panel(obj, projected_states):
+    """Move a displayed VR panel by whole cells in one direction, keeping its size."""
+    tab, direction, cells = ((obj or {}).get(key) for key in ('tab', 'direction', 'cells'))
+    if not isinstance(tab, str) or not tab:
+        raise ValueError("tab is required.")
+    if direction not in ('left', 'right', 'up', 'down'):
+        raise ValueError("direction must be left, right, up or down.")
+    if cells is None:
+        cells = 1
+    if isinstance(cells, bool) or not isinstance(cells, int) or not 1 <= cells < MAX_VR_PANEL_GRID:
+        raise ValueError(f"cells must be an integer between 1 and {MAX_VR_PANEL_GRID - 1}.")
+    return _request_panel_layout({
+        "type": "ui", "panel": {"operation": "shift", "tab": tab, "direction": direction, "cells": cells},
+    })
+
+
+def set_ui_panel_grid(obj, projected_states):
+    """Change the number of columns and rows of the VR panels grid; saved once the UI applies it."""
+    columns, rows = _grid_number(obj, 'columns'), _grid_number(obj, 'rows')
+    if columns is None or rows is None:
+        raise ValueError("columns and rows are required.")
+    return _request_panel_layout({"type": "ui", "panel": {"operation": "grid", "columns": columns, "rows": rows}})
 
 
 def close_ui_panel(obj, projected_states):
     """Close one streamlined VR panel; the others stay in place."""
+    global _pending_panel_message
+    _pending_panel_message = None
     tab = (obj or {}).get('tab')
     if not isinstance(tab, str) or not tab:
         raise ValueError("tab is required.")
     send_message({"type": "ui", "panel": {"operation": "close", "tab": tab}})
-    return f"{tab} panel closed"
+    return f"{_panel_name(tab)} panel closed"
+
+
+def hide_ui_panel(obj, projected_states):
+    """Hide one streamlined VR panel; it keeps its cells and size and no longer blocks other panels."""
+    tab = (obj or {}).get('tab')
+    if not isinstance(tab, str) or not tab:
+        raise ValueError("tab is required.")
+    _request_panel_layout({"type": "ui", "panel": {"operation": "hide", "tab": tab}})
+    return f"{_panel_name(tab)} panel hidden; showing it again restores its place and size."
+
+
+_BUILTIN_PANEL_LABELS = {'chat': 'chat', 'status': 'statut', 'navigation': 'navigation', 'storage': 'stockage',
+                         'station': 'station', 'tasks': 't\u00e2ches', 'logbook': 'journal', 'search': 'recherche',
+                         'actions': 'actions'}
+
+
+def _panel_labels() -> dict[str, str]:
+    labels = dict(_BUILTIN_PANEL_LABELS)
+    if plugin_manager is not None:
+        for target, view in plugin_manager.get_ui_targets().items():
+            names = _navigation_labels(plugin_manager, target, view['label'])
+            labels[target] = names.get('fr') or names.get('en') or target
+    return labels
+
+
+def _panel_name(tab: str) -> str:
+    return _panel_labels().get(tab, tab)
+
+
+def _readable_panels(text: str) -> str:
+    """Replace technical plugin panel ids (plugin:<uuid>:<view>) with their display names."""
+    for tab, label in _panel_labels().items():
+        if tab not in _BUILTIN_PANEL_LABELS:
+            text = text.replace(tab, label)
+    return text
+
+
+def list_ui_panels(obj, projected_states):
+    """Say which VR panels are shown or hidden, where, and which others can be opened."""
+    result = _request_panel_layout({"type": "ui", "panel": {"operation": "list"}})
+    labels = _panel_labels()
+    panels = result.get('panels', [])
+
+    def describe(panel):
+        return (f"{labels.get(panel['tab'], panel['tab'])} (case {panel['column']},{panel['row']}, "
+                f"{panel['columns']}x{panel['rows']})")
+
+    shown = [describe(panel) for panel in panels if not panel.get('hidden')]
+    hidden = [describe(panel) for panel in panels if panel.get('hidden')]
+    used = {panel['tab'] for panel in panels}
+    others = [label for tab, label in labels.items() if tab not in used]
+    return ' '.join((
+        f"Fen\u00eatres affich\u00e9es : {', '.join(shown)}." if shown else "Aucune fen\u00eatre affich\u00e9e.",
+        f"Masqu\u00e9es : {', '.join(hidden)}." if hidden else '',
+        f"Disponibles : {', '.join(others)}." if others else '',
+    )).strip()
 
 
 def scroll_ui(obj, projected_states):
@@ -639,6 +984,15 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
                     "enum": list(VR_PANEL_SLOTS),
                     "description": "VR panels layout only: requested position, for example 'affiche le chat a gauche'. Omit it otherwise.",
                 },
+                "column": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID,
+                           "description": "VR panels only: target cell X, counted from the left from 1. "
+                                          "'cellule 3,1' means column 3, row 1. Use with row, never with slot."},
+                "row": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID,
+                        "description": "VR panels only: target cell Y, counted from the top from 1."},
+                "columns": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID,
+                            "description": "VR panels only: explicit width in cells ('2x3' is 2 wide), unchanged when omitted."},
+                "rows": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID,
+                         "description": "VR panels only: explicit height in cells ('2x3' is 3 high), unchanged when omitted."},
             },
             "required": ["tab"]
         },
@@ -650,21 +1004,89 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
                   "description": "Panel to move or close, using the same tab names as showUI."}
     actionManager.registerAction(
         'placeUIPanel',
-        "Move a COVAS:NEXT VR panel (chat, status, navigation, a plugin view, ...) to a fixed position around the cockpit, "
-        "for example 'place le chat a gauche' or 'mets les ameliorations en haut a droite'. Opens it if needed. "
+        "Move a COVAS:NEXT VR panel (chat, status, navigation, a plugin view, ...) to a position around the cockpit, "
+        "for example 'place le chat a gauche', 'mets les ameliorations en haut a droite' or "
+        "'place le chat en 2x3 dans la cellule 1,1' (2 cells wide, 3 high, upper-left corner in column 1, row 1). "
+        "Give slot, or column and row. Opens it if needed. "
         "Instant; never use generate_overlay_ui to move COVAS:NEXT panels.",
         {"type": "object", "properties": {
             "tab": tab_schema,
             "slot": {"type": "string", "enum": list(VR_PANEL_SLOTS)},
-        }, "required": ["tab", "slot"]},
+            "column": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID,
+                       "description": "Target cell X, counted from the left from 1."},
+            "row": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID,
+                    "description": "Target cell Y, counted from the top from 1."},
+            "columns": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID},
+            "rows": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID},
+        }, "required": ["tab"]},
         place_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
     )
     actionManager.registerAction(
+        'resizeUIPanel',
+        "Grow or shrink one side of a displayed COVAS:NEXT VR panel by whole cells; the opposite side stays put. "
+        "'agrandis le chat a droite' is direction=right, cells=1; 'reduis les plans par le haut de deux cellules' "
+        "is direction=up, cells=-2. Positive cells grow, negative cells shrink.",
+        {"type": "object", "properties": {
+            "tab": deepcopy(tab_schema),
+            "direction": {"type": "string", "enum": ["left", "right", "up", "down"]},
+            "cells": {"type": "integer", "minimum": 1 - MAX_VR_PANEL_GRID, "maximum": MAX_VR_PANEL_GRID - 1,
+                      "description": "Non-zero; positive grows, negative shrinks. Defaults to 1."},
+        }, "required": ["tab", "direction"]},
+        resize_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
+        'shiftUIPanel',
+        "Move a displayed COVAS:NEXT VR panel by whole cells in one direction, keeping its size, for example "
+        "'decale le chat a droite' (direction=right, cells=1) or 'deplace les plans de deux cases vers le bas'. "
+        "To put a panel in a named area use placeUIPanel instead.",
+        {"type": "object", "properties": {
+            "tab": deepcopy(tab_schema),
+            "direction": {"type": "string", "enum": ["left", "right", "up", "down"]},
+            "cells": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID - 1,
+                      "description": "Defaults to 1."},
+        }, "required": ["tab", "direction"]},
+        shift_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
+        'setUIPanelGrid',
+        f"Set how many columns and rows (1 to {MAX_VR_PANEL_GRID}) divide the COVAS:NEXT VR panels canvas, "
+        "for example 'regle la grille a 4 colonnes et 3 lignes' or 'grille 6x4'. Open panels keep about the same "
+        "size and relative position. The grid is saved.",
+        {"type": "object", "properties": {
+            "columns": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID},
+            "rows": {"type": "integer", "minimum": 1, "maximum": MAX_VR_PANEL_GRID},
+        }, "required": ["columns", "rows"]},
+        set_ui_panel_grid, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
+        'confirmUIPanelLayout',
+        "Confirm or cancel the latest VR panel movement that conflicts with occupied cells. "
+        "Never confirm unless the Commander explicitly agrees to moving the other panels; panels with no room left are hidden.",
+        {"type": "object", "properties": {"confirm": {"type": "boolean"}}, "required": ["confirm"]},
+        confirm_ui_panel_layout, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
         'closeUIPanel',
-        "Close one COVAS:NEXT VR panel, for example 'ferme le chat' or 'ferme la fenetre des plans'; the other panels stay. "
-        "To hide every panel use setUIVisibility. Never use generate_overlay_ui to close COVAS:NEXT panels.",
+        "Close one COVAS:NEXT VR panel and forget its place, for example 'ferme le chat' or 'ferme la fenetre des plans'; "
+        "the other panels stay. To hide every panel use setUIVisibility. "
+        "Never use generate_overlay_ui to close COVAS:NEXT panels.",
         {"type": "object", "properties": {"tab": deepcopy(tab_schema)}, "required": ["tab"]},
         close_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
+        'hideUIPanel',
+        "Hide one COVAS:NEXT VR panel but keep its place and size, for example 'masque les plans du vaisseau' or "
+        "'enleve le chat'. A hidden panel never blocks other panels; showing it again with showUI hides the visible "
+        "panels covering its cells, so two panels can share cells and appear one at a time.",
+        {"type": "object", "properties": {"tab": deepcopy(tab_schema)}, "required": ["tab"]},
+        hide_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
+        'listUIPanels',
+        "Tell which COVAS:NEXT VR panels are shown or hidden, in which cells and at which size, and which other "
+        "panels can be opened, for example 'quelles sont les fenetres affichees'.",
+        {"type": "object", "properties": {}},
+        list_ui_panels, 'ui', is_enabled=vr_panels_layout_active,
     )
     actionManager.registerAction(
         'scrollUI',

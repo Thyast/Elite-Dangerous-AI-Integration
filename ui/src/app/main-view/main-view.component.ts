@@ -37,9 +37,8 @@ import { RegisteredUIView } from "../services/plugin-ui";
 import { TranslateModule, TranslateService } from "@ngx-translate/core";
 import { VoiceActivationStatusComponent } from "../components/voice-activation-status/voice-activation-status.component";
 import { OverlayViewComponent } from "../overlay-view/overlay-view.component";
-import { GenUiRenderComponent } from "../components/gen-ui-render/gen-ui-render.component";
 import { UISectionService } from "../services/ui-section.service";
-import { EMPTY_VR_PANEL_LAYOUT, VrPanel, VrPanelLayout, vrPanelRect } from "./vr-panel-layout";
+import { EMPTY_VR_PANEL_LAYOUT, VrPanel, VrPanelLayout, VrPanelRect, vrPanelCellRects, vrPanelRect } from "./vr-panel-layout";
 
 const CHAT_SHOW_EVENTS_KEY = "covas.ui.chat-show-events";
 
@@ -72,7 +71,6 @@ const CHAT_SHOW_EVENTS_KEY = "covas.ui.chat-show-events";
         TranslateModule,
         VoiceActivationStatusComponent,
         OverlayViewComponent,
-        GenUiRenderComponent,
     ],
     templateUrl: "./main-view.component.html",
     styleUrl: "./main-view.component.css",
@@ -85,6 +83,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
     private readonly changeDetector = inject(ChangeDetectorRef);
     private readonly sections = inject(UISectionService);
     private sectionSubscription?: Subscription;
+    private panelResultSubscription?: Subscription;
 
     runMode: "starting" | "configuring" | "running" | "error" = "starting";
     isLoading = true;
@@ -105,6 +104,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
     private vrAdjustmentSubscription?: Subscription;
     private vrPanelsSubscription?: Subscription;
     vrPanels: VrPanelLayout = EMPTY_VR_PANEL_LAYOUT;
+    vrPanelCells: VrPanelRect[] = [];
     vrAdjustmentActive = false;
     get reducedFramePercent(): number | null {
         const factor = this.config?.overlay_vr_gaze_reduction_factor;
@@ -125,9 +125,6 @@ export class MainViewComponent implements OnInit, OnDestroy {
     get isPanelLayout(): boolean {
         return this.isOverlayInterface && this.config?.overlay_mode === "vr-full"
             && this.config?.overlay_vr_full_layout === "panels";
-    }
-    get showPanelGenUi(): boolean {
-        return this.isPanelLayout && this.config?.overlay_show_hud === true;
     }
     private configSubscription!: Subscription;
     private inCombatSubscription!: Subscription;
@@ -203,12 +200,21 @@ export class MainViewComponent implements OnInit, OnDestroy {
                 }).catch(error => console.error("Could not acknowledge UI section change:", error));
             }
         });
+        this.panelResultSubscription = this.uiService.panelResults$.subscribe(result => {
+            if (!this.isOverlayInterface) {
+                if (!result.success && !result.confirmation_required) this.snackBar.open(result.error ?? "VR panel error", "OK", { duration: 7000 });
+                void this.tauri.send_command({
+                    type: "ui_panel_result", timestamp: new Date().toISOString(), ...result,
+                }).catch(error => console.error("Could not acknowledge VR panel layout:", error));
+            }
+        });
         if (this.isOverlayInterface) {
             this.vrAdjustmentSubscription = this.uiService.vrAdjustmentActive$.subscribe(active => {
                 this.vrAdjustmentActive = active;
             });
             this.vrPanelsSubscription = this.uiService.vrPanels$?.subscribe(layout => {
                 this.vrPanels = layout;
+                this.vrPanelCells = vrPanelCellRects(layout);
             });
             this.uiVisibilitySubscription = this.uiService.overlayInterfaceVisible$.subscribe(visible => {
                 this.overlayInterfaceVisible = visible;
@@ -327,6 +333,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void { // Implement ngOnDestroy
+        this.panelResultSubscription?.unsubscribe(); // Implement ngOnDestroy
         this.sectionSubscription?.unsubscribe();
         this.vrAdjustmentSubscription?.unsubscribe();
         this.uiVisibilitySubscription?.unsubscribe();
@@ -355,7 +362,11 @@ export class MainViewComponent implements OnInit, OnDestroy {
 
     panelStyle(panel: VrPanel): Record<string, string> {
         const rect = vrPanelRect(this.vrPanels, panel);
-        return { left: `${rect.left}%`, top: `${rect.top}%`, width: `${rect.width}%`, height: `${rect.height}%` };
+        return {
+            left: `${rect.left}%`, top: `${rect.top}%`, width: `${rect.width}%`, height: `${rect.height}%`,
+            // Hidden panels stay mounted so their content and scroll position survive until they are shown again.
+            ...(panel.hidden ? { display: "none" } : {}),
+        };
     }
 
     pluginViewFor(target: string): RegisteredUIView | undefined {
@@ -509,6 +520,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
                 standaloneBackgroundColor: this.config?.overlay_standalone_background_color ?? "#000000",
                 vrLayout: panels ? "panels" : "window",
                 vrSizeMeters: settings?.overlay_vr_size_meters ?? (panels ? 2.4 : 0.9),
+                vrAspect: settings?.overlay_vr_aspect ?? 9 / 16,
                 vrAnchor: full ? "world" : this.config?.overlay_vr_anchor ?? "head",
                 vrHorizontalOffset: settings?.overlay_vr_horizontal_offset ?? 0,
                 vrVerticalOffset: settings?.overlay_vr_vertical_offset ?? 0,
