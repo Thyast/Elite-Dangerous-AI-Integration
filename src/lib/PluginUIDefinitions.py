@@ -153,6 +153,7 @@ class List(UINode):
     row_actions: NotRequired[list[ListAction]]
     count_labels: NotRequired[dict[str, str]]
     details_collapsible: NotRequired[bool]
+    scroll_to_highlighted: NotRequired[bool]
 
 
 class UICondition(TypedDict):

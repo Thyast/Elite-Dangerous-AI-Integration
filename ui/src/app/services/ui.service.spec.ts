@@ -318,6 +318,12 @@ describe("shared desktop and VR navigation", () => {
         output.next({ type: "ui", panel: { operation: "list" }, panel_request_id: "list", timestamp: "", index: 2 });
         expect(results.at(-1)).toEqual({ request_id: "list", success: true,
             panels: [{ tab: "chat", column: 3, row: 1, columns: 1, rows: 2 }] });
+        output.next({ type: "ui", panel: { operation: "minimize", tab: "chat", minimized: true },
+            panel_request_id: "minimize", timestamp: "", index: 2 });
+        expect(results.at(-1)).toEqual({ request_id: "minimize", success: true });
+        expect(layouts.at(-1)!.panels[0]).toEqual({ tab: "chat", column: 2, row: 0, columns: 1, rows: 2, minimized: true });
+        output.next({ type: "ui", panel: { operation: "minimize", tab: "chat", minimized: false }, timestamp: "", index: 2 });
+        expect(layouts.at(-1)!.panels[0]).toEqual({ tab: "chat", column: 2, row: 0, columns: 1, rows: 2 });
         output.next({ type: "ui", show: "status", column: 1, row: 1, columns: 1, rows: 1, timestamp: "", index: 3 });
         output.next({ type: "ui", panel: { operation: "grid", columns: 1, rows: 1 }, allow_relocation: true,
             panel_request_id: "grid", timestamp: "", index: 4 });

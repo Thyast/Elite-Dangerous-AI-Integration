@@ -150,6 +150,18 @@ export async function createVrHeightInitialization({
   }
 
   if (options.mode === 'vr-full' && options.vrAnchor === 'world') {
+    // The height saved at the last recenter is reused so the window does not depend on where the head was at startup.
+    if (Number.isFinite(options.vrEyeHeight)) {
+      try {
+        if (adjustment.initializeHeight({ position: { y: options.vrEyeHeight } })) {
+          state = { status: 'active' };
+          logger.info('VR window height restored from the last recenter.');
+          return { close, getState: () => ({ ...state }) };
+        }
+      } catch (error) {
+        logger.error({ err: error }, 'Saved VR height rejected; waiting for headset tracking instead.');
+      }
+    }
     state = { status: 'waiting', message: 'Waiting for a valid headset height. OpenXR requires the tracking integration.' };
     logger.info('VR window height initialization is waiting for headset tracking.');
     try {

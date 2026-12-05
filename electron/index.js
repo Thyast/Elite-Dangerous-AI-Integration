@@ -227,6 +227,7 @@ function normalizeOverlayOptions(opts = {}) {
       ? opts.vrSizeMeters
       : 0.9,
     vrAspect: Number.isFinite(opts.vrAspect) ? clamp(opts.vrAspect, 0.1, 2) : 9 / 16,
+    vrEyeHeight: Number.isFinite(opts.vrEyeHeight) && Math.abs(opts.vrEyeHeight) <= 3 ? opts.vrEyeHeight : null,
     vrAnchor: mode === 'vr-full' || opts.vrAnchor === 'world' ? 'world' : 'head',
     vrContent: mode === 'vr-full' ? 'interface' : 'hud',
     vrLayout: mode === 'vr-full' && opts.vrLayout === 'panels' ? 'panels' : 'window',

@@ -165,6 +165,10 @@ _SHRINK_VERBS = ('reduis', 'reduire', 'reduit', 'reduits', 'retrecis', 'retrecit
 _SIZE_VERBS = ('redimensionne', 'resize', *_GROW_VERBS, *_SHRINK_VERBS)
 # Shift keeps the size: "decale le chat a droite" moves it one cell, "mets le chat a droite" places it in the right slot.
 _SHIFT_VERBS = ('decale', 'decaler', 'glisse', 'pousse', 'shift', 'nudge', 'slide')
+# Only the chat has a minimized form: its last two messages, without a frame.
+_MINIMIZE_VERBS = ('minimise', 'minimiser', 'minimize', 'minimalise')
+_RESTORE_VERBS = ('restaure', 'restaurer', 'restore', 'maximise', 'maximiser', 'maximize')
+MINIMIZABLE_VR_PANELS = ('chat',)
 MAX_VR_PANEL_GRID = 9
 _NUMBER_WORDS = {'un': 1, 'une': 1, 'deux': 2, 'trois': 3, 'quatre': 4, 'cinq': 5, 'six': 6, 'sept': 7, 'huit': 8,
                  'neuf': 9, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'seven': 7, 'eight': 8, 'nine': 9}
@@ -204,6 +208,13 @@ _GRID_COMMAND = re.compile(
     rf'(?: (?:a|sur|en|de|to|at|with|of|in))? {_SPAN}|{_COLUMN_ROWS})'
 )
 _SHOW_VERBS = ('affiche', 'montre', 'ouvre', 'show', 'open', 'display')
+_SCROLL_VERBS = ('fais defiler', 'defile', 'defiler', 'deroule', 'scrolle', 'scroll')
+_SCROLL_DIRECTIONS = sorted({
+    **dict.fromkeys(('tout en haut', 'jusqu en haut', 'au debut', 'to the top', 'top'), 'top'),
+    **dict.fromkeys(('tout en bas', 'jusqu en bas', 'a la fin', 'jusqu a la fin', 'to the bottom', 'bottom'), 'bottom'),
+    **dict.fromkeys(('vers le haut', 'en haut', 'up', 'upwards'), 'up'),
+    **dict.fromkeys(('vers le bas', 'en bas', 'down', 'downwards'), 'down'),
+}.items(), key=lambda item: -len(item[0]))
 _CLOSE_VERBS = ('ferme', 'close')
 _HIDE_VERBS = ('masque', 'cache', 'enleve', 'retire', 'hide', 'remove')
 _SHIP_QUALIFIERS = ('du vaisseau', 'de mon vaisseau', 'du vaisseau actuel', 'of the ship', 'of my ship')
@@ -339,17 +350,21 @@ def _strip_phrase(text: str, phrases) -> tuple[str, str | None]:
 
 
 def _parse_edge_resize(verb: str, rest: str) -> tuple[str, dict] | None:
-    """'agrandis le chat a droite', 'reduis les plans par le haut de deux cellules'; the bottom edge by default."""
+    """'agrandis le chat a droite', 'reduis les plans par le haut de deux cellules'; the bottom edge by default.
+    Without a side or an amount, 'reduis le chat' minimizes it and 'agrandis le chat' restores it."""
     cells, direction, target = _parse_directed(rest)
     if target is None:
         return None
+    if cells is None and direction is None and target[0] in MINIMIZABLE_VR_PANELS:
+        return 'minimizeUIPanel', {'tab': target[0], 'minimized': verb in _SHRINK_VERBS}
+    cells = cells or 1
     return 'resizeUIPanel', {'tab': target[0], 'direction': direction or 'down',
                              'cells': -cells if verb in _SHRINK_VERBS else cells}
 
 
-def _parse_directed(rest: str) -> tuple[int, str | None, tuple[str, ...] | None]:
+def _parse_directed(rest: str) -> tuple[int | None, str | None, tuple[str, ...] | None]:
     """Panel, optional direction and optional cell count, in either order: 'le chat a droite de deux cases'."""
-    cells = 1
+    cells = None
     amount = _AMOUNT_SUFFIX.search(rest)
     if amount:
         cells, rest = _numbers(amount)[0], rest[:amount.start()]
@@ -363,7 +378,22 @@ def _parse_shift(rest: str) -> tuple[str, dict] | None:
     cells, direction, target = _parse_directed(rest)
     if direction is None or target is None:
         return None
-    return 'shiftUIPanel', {'tab': target[0], 'direction': direction, 'cells': cells}
+    return 'shiftUIPanel', {'tab': target[0], 'direction': direction, 'cells': cells or 1}
+
+
+def _parse_scroll(rest: str) -> tuple[str, dict] | None:
+    """'defile la route commerciale vers le bas', 'defile vers le bas le chat', 'scroll down'."""
+    rest, direction = _strip_phrase(rest, _SCROLL_DIRECTIONS)
+    if direction is None:
+        for phrase, value in _SCROLL_DIRECTIONS:
+            if rest == phrase or rest.startswith(phrase + ' '):
+                rest, direction = rest[len(phrase):].strip(), value
+                break
+    subject = _panel_subject(_strip_prefixes(rest, ('dans', 'in')))
+    if not subject:
+        return 'scrollUI', {'direction': direction or 'down'}
+    target = _resolve_panel(subject)
+    return ('scrollUI', {'direction': direction or 'down', 'tab': target[0]}) if target else None
 
 
 def parse_vr_panel_command(user_input: str) -> tuple[str, dict] | None:
@@ -378,11 +408,19 @@ def parse_vr_panel_command(user_input: str) -> tuple[str, dict] | None:
         return 'setUIPanelGrid', {'columns': columns, 'rows': rows}
     if _LIST_COMMAND.fullmatch(text):
         return 'listUIPanels', {}
-    verb = next((verb for verb in (*_PLACE_VERBS, *_SHOW_VERBS, *_CLOSE_VERBS, *_HIDE_VERBS, *_SIZE_VERBS, *_SHIFT_VERBS)
+    if scroll := next((verb for verb in _SCROLL_VERBS if text == verb or text.startswith(verb + ' ')), None):
+        return _parse_scroll(text[len(scroll):].strip())
+    verb = next((verb for verb in (*_PLACE_VERBS, *_SHOW_VERBS, *_CLOSE_VERBS, *_HIDE_VERBS, *_SIZE_VERBS, *_SHIFT_VERBS,
+                                   *_MINIMIZE_VERBS, *_RESTORE_VERBS)
                  if text == verb or text.startswith(verb + ' ')), None)
     if verb is None:
         return None
     rest = text[len(verb):].strip()
+    if verb in (*_MINIMIZE_VERBS, *_RESTORE_VERBS):
+        target = _resolve_panel(_panel_subject(rest))
+        if target is None or target[0] not in MINIMIZABLE_VR_PANELS:
+            return None
+        return 'minimizeUIPanel', {'tab': target[0], 'minimized': verb in _MINIMIZE_VERBS}
     if verb in _SHIFT_VERBS:
         return _parse_shift(rest)
     # "deplace le chat d'une case a droite": a cell count makes a placement verb a shift.
@@ -587,7 +625,7 @@ def configure_plugin_ui(manager, action_manager):
         'The plugin labels and their keys are listed in the tab description. '
         'For a display request use showUI, not a plugin operation that calculates or modifies data.'
     )
-    for name in ('placeUIPanel', 'closeUIPanel', 'hideUIPanel', 'resizeUIPanel', 'shiftUIPanel'):
+    for name in ('placeUIPanel', 'closeUIPanel', 'hideUIPanel', 'resizeUIPanel', 'shiftUIPanel', 'scrollUI'):
         action = action_manager.actions.get(name)
         if action is not None:
             action['tool']['function']['parameters']['properties']['tab']['enum'] = properties['tab']['enum']
@@ -831,6 +869,22 @@ def hide_ui_panel(obj, projected_states):
     return f"{_panel_name(tab)} panel hidden; showing it again restores its place and size."
 
 
+def minimize_ui_panel(obj, projected_states):
+    """Minimize the chat VR panel to its last two messages without a frame, or restore its full size."""
+    tab, minimized = ((obj or {}).get(key) for key in ('tab', 'minimized'))
+    if tab not in MINIMIZABLE_VR_PANELS:
+        raise ValueError("Only the chat panel can be minimized.")
+    if not isinstance(minimized, bool):
+        raise ValueError("minimized must be a boolean.")
+    result = _request_panel_layout({"type": "ui", "panel": {"operation": "minimize", "tab": tab,
+                                                            "minimized": minimized}})
+    if not result.startswith('VR panel layout updated.'):
+        return result
+    note = result.removeprefix('VR panel layout updated.')
+    return (f"{_panel_name(tab).capitalize()} minimized: only its last two messages are shown."
+            if minimized else f"{_panel_name(tab).capitalize()} restored to its full size.") + note
+
+
 _BUILTIN_PANEL_LABELS = {'chat': 'chat', 'status': 'statut', 'navigation': 'navigation', 'storage': 'stockage',
                          'station': 'station', 'tasks': 't\u00e2ches', 'logbook': 'journal', 'search': 'recherche',
                          'actions': 'actions'}
@@ -879,17 +933,23 @@ def list_ui_panels(obj, projected_states):
 
 
 def scroll_ui(obj, projected_states):
-    """Scroll the currently displayed UI tab."""
+    """Scroll the currently displayed UI tab, or a named VR panel."""
     direction: str = (obj or {}).get('direction', 'down')
     valid_directions = {"top", "up", "down", "bottom"}
     if direction not in valid_directions:
         raise Exception(f"Unknown scroll direction '{direction}'. Expected one of: {', '.join(sorted(valid_directions))}.")
+    tab = (obj or {}).get('tab')
+    if tab is not None and (not isinstance(tab, str) or not tab):
+        raise ValueError("tab must be a panel name.")
 
-    send_message({
-        "type": "ui",
-        "scroll": direction,
-    })
-    return f"Scrolled {direction}"
+    message = {"type": "ui", "scroll": direction}
+    if tab and vr_panels_layout_active():
+        panels = _request_panel_layout({"type": "ui", "panel": {"operation": "list"}}).get('panels') or []
+        if not any(panel.get('tab') == tab and not panel.get('hidden') for panel in panels):
+            raise ValueError(f"The {_panel_name(tab)} panel is not displayed; show it before scrolling it.")
+        message["scroll_tab"] = tab
+    send_message(message)
+    return f"{_panel_name(tab).capitalize()} scrolled {direction}" if tab else f"Scrolled {direction}"
 
 
 def register_ui_actions(actionManager: ActionManager, eventManager: EventManager):
@@ -1089,8 +1149,20 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
         list_ui_panels, 'ui', is_enabled=vr_panels_layout_active,
     )
     actionManager.registerAction(
+        'minimizeUIPanel',
+        "Minimize the COVAS:NEXT VR chat panel to a discreet, borderless preview of its last two messages "
+        "('reduis le chat', 'minimise le chat'), or restore its full size ('agrandis le chat', 'restaure le chat'). "
+        "It keeps its cells; showing the chat with showUI also restores it. Only the chat can be minimized.",
+        {"type": "object", "properties": {
+            "tab": {"type": "string", "enum": list(MINIMIZABLE_VR_PANELS)},
+            "minimized": {"type": "boolean", "description": "True to minimize, false to restore the full size."},
+        }, "required": ["tab", "minimized"]},
+        minimize_ui_panel, 'ui', is_enabled=vr_panels_layout_active,
+    )
+    actionManager.registerAction(
         'scrollUI',
-        "Scroll the currently displayed COVAS interface up or down, or jump to the top or bottom.",
+        "Scroll the currently displayed COVAS interface up or down, or jump to the top or bottom. "
+        "With VR panels, give tab to scroll a named panel, for example 'defile la route commerciale vers le bas'.",
         {
             "type": "object",
             "properties": {
@@ -1099,6 +1171,8 @@ def register_ui_actions(actionManager: ActionManager, eventManager: EventManager
                     "description": "Where to scroll the current tab",
                     "enum": ["top", "up", "down", "bottom"],
                 },
+                "tab": {**deepcopy(tab_schema), "description": "VR panel to scroll, using the same tab names as showUI. "
+                        "Omit to scroll the focused panel or the current tab."},
             },
             "required": ["direction"],
         },

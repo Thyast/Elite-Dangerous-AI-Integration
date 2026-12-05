@@ -966,6 +966,7 @@ class Config(TypedDict):
     overlay_vr_tilt_degrees: float
     overlay_vr_yaw_degrees: float
     overlay_vr_curvature: float
+    overlay_vr_eye_height: float | None
     
     enable_remote_tracing: bool
 
@@ -1660,6 +1661,13 @@ def merge_config_data(defaults: dict, user: dict):
             # Skip if user value is None
             if user.get(key) is None:
                 continue
+
+            # Optional number: None means "not measured yet".
+            if key == "overlay_vr_eye_height":
+                value = user.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    merge[key] = float(value)
+                continue
             
             # If user type is int, but defaults is float, cast the int to float, and the other way around
             if isinstance(defaults.get(key), int) and isinstance(user.get(key), float):
@@ -1823,6 +1831,7 @@ def load_config() -> Config:
         "overlay_vr_tilt_degrees": 0.0,
         "overlay_vr_yaw_degrees": 0.0,
         "overlay_vr_curvature": 0.0,
+        "overlay_vr_eye_height": None,
         
         "enable_remote_tracing": False,
         

@@ -433,7 +433,7 @@ test('reports actual live settings for UI restart notices, including voice previ
 test('recenters from the current headset position and heading without inheriting head pitch or saving options', async () => {
   const h = harness();
   const settings = h.adjustment.getSettings();
-  assert.deepEqual(await h.handle('recenter'), { active: false, recentered: true });
+  assert.deepEqual(await h.handle('recenter'), { active: false, recentered: true, eye_height: 1.7 });
   const levelPose = { position: { x: 3, y: 1.7, z: 5 }, direction: { x: -1, y: 0, z: 0 } };
   assertPlacement(h.placement, getSphericalPlacement(0.2, 0.1, 0, 0, 0, levelPose));
   assert.ok(Math.abs(eyeDistance(h.placement, levelPose.position) - 2) < 1e-10);

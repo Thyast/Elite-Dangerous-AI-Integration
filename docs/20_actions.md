@@ -50,7 +50,7 @@ This is a list of all currently supported actions the AI can perform. Just talk 
 
 **Recenter VR view** (`recenterVRView` permission, local voice command): requests coordinated recentering of **COVAS, Elite Dangerous and, when available, OpenKneeboard** on Windows. Say **"reinitialise la vue"**, **"recentre la vue"**, **"reset the view"** or **"recenter the VR view"**. These explicit commands run locally after voice activation. Recentring is not exposed as an AI tool and cannot be initiated automatically by a game event, game startup or tracking reconnection. **"Focus Elite"** does not request recentering and can still be handled by VoiceAttack. Enable Game Actions and the `recenterVRView` permission and assign Elite's **Reset HMD Orientation** (`HMDReset`) keyboard/mouse binding. OpenKneeboard is optional: an absent/closed application or missing API is skipped with an informational completion message, without failing the game/COVAS recenter. Failures loading or calling an available API remain explicit errors. World-locked COVAS overlays need fresh tracking (and the gaze integration for OpenXR), independently of whether adaptive sizing is enabled.
 
-The headset's current position and heading define COVAS's new session origin, without resetting saved offsets or rotation. After native confirmation, the configured game binding is sent only after verifying focus, and OpenKneeboard receives `RECENTER_VR` through its supported C API. The operation is asynchronous; only the later completion message reports command dispatch, errors or partial completion. OpenKneeboard's API cannot acknowledge delivery, so command dispatch is not a visual success guarantee. This does not reset the Quest's global system origin. Keep your head still and forward-facing until the completion message.
+The headset's current position and heading define COVAS's new session origin, without resetting saved offsets or rotation. The headset height measured by this recenter is saved and reused as the reference height when COVAS next starts, so the window keeps the same height between sessions; horizontal position and heading are still taken afresh each session. After native confirmation, the configured game binding is sent only after verifying focus, and OpenKneeboard receives `RECENTER_VR` through its supported C API. The operation is asynchronous; only the later completion message reports command dispatch, errors or partial completion. OpenKneeboard's API cannot acknowledge delivery, so command dispatch is not a visual success guarantee. This does not reset the Quest's global system origin. Keep your head still and forward-facing until the completion message.
 
 ### Interface navigation
 
@@ -101,7 +101,12 @@ These commands are recognized locally, without waiting for the language model:
 - **"agrandis le chat a droite"**, **"etends le chat vers le haut de deux
   cellules"** or **"reduis le chat par le bas"** moves one edge by whole cells
   (`resizeUIPanel`); the opposite edge stays put. Without a direction
-  (**"agrandis les plans"**, **"reduis le chat"**) the bottom edge moves.
+  (**"agrandis les plans"**, **"reduis les plans"**) the bottom edge moves.
+- The chat has a minimized form (`minimizeUIPanel`): **"reduis le chat"** or
+  **"minimise le chat"** keeps only its last two messages, without frame or
+  background, at the bottom of its cells. **"agrandis le chat"**, **"restaure
+  le chat"** or **"affiche le chat"** brings back its full size. The state is
+  saved with the layout.
 - **"decale le chat a droite"** or **"deplace les plans de deux cases vers le
   bas"** moves a panel by whole cells and keeps its size (`shiftUIPanel`),
   whereas **"mets le chat a droite"** places it in the right-hand area.
@@ -118,7 +123,9 @@ These commands are recognized locally, without waiting for the language model:
   fenetre de 20 % vers la droite"** or **"reduis la fenetre par le bas"** changes
   only that dimension of the whole VR window, so its shape changes and the
   opposite edge stays put. **"verticalement"** or **"horizontalement"** splits
-  the change over both sides. The default step is 10 cm; percentages are of the
+  the change over both sides. Without a direction (**"agrandis la fenetre de
+  30 cm"**, **"reduis la fenetre de 10 %"**) the window scales around its centre
+  and keeps its shape; the amount applies to the width. The default step is 10 cm; percentages are of the
   current width or height. The shape is saved at once in the ship profile, and
   the grid cells stretch with it.
 - If requested cells are occupied by visible panels, or the panel would cross
@@ -1791,9 +1798,10 @@ These are driven primarily by local projections and static data; they never perf
 
 2. **Scroll UI**
 
-    Scrolls the currently displayed tab.
+    Scrolls the currently displayed tab. With VR panels, a named panel can be scrolled; the action fails if that panel is not displayed. Commands such as "défile la route commerciale vers le bas" are recognized locally without the LLM.
 
     - `direction`: String (options: "top", "up", "down", "bottom")
+    - `tab`: String (optional, VR panels only: the panel to scroll instead of the focused one)
 
     <details>
     <summary>Examples</summary>
@@ -1802,6 +1810,8 @@ These are driven primarily by local projections and static data; they never perf
     - scroll up
     - scroll to top
     - scroll to bottom
+    - défile la route commerciale vers le bas
+    - fais défiler le chat tout en haut
     </details>
 
 ## Generative UI (HUD)

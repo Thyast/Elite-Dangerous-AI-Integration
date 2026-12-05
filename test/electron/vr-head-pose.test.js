@@ -173,6 +173,15 @@ test('initializes late world tracking with zoom disabled and stops reading after
   assert.equal(h.settings.logger.error.mock.callCount(), 0);
 });
 
+test('reuses the height saved at the last recenter instead of the headset height at startup', async t => {
+  const h = heightSetup(t, { vrEyeHeight: 1.1 });
+  const result = await createVrHeightInitialization(h.settings);
+  assert.equal(result.getState().status, 'active');
+  assert.ok(Math.abs(h.placement.position.y - (h.original.position.y - 1.4 + 1.1)) < 1e-12);
+  assert.equal(h.settings.createReader.mock.callCount(), 0);
+  assert.equal(h.settings.setIntervalFn.mock.callCount(), 0);
+});
+
 test('does not load height tracking for Head Locked or the HUD mode and releases a waiting world reader on close', async t => {
   for (const overrides of [{ vrAnchor: 'head' }, { mode: 'vr', vrContent: 'hud' }]) {
     const head = heightSetup(t, overrides);

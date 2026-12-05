@@ -229,6 +229,24 @@
   background: transparent;
 }
 
+.vr-panel.minimized {
+  justify-content: flex-end;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.vr-panel ::ng-deep app-chat-container.minimized-chat {
+  flex: none;
+  overflow: hidden;
+  padding: 0 8px;
+}
+
+.vr-panel ::ng-deep app-chat-container.minimized-chat .chat-entry {
+  opacity: 0.85;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+}
+
 .vr-panel ::ng-deep app-chat-container {
   flex: 1;
   min-height: 0;

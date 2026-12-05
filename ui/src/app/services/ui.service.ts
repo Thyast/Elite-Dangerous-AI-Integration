@@ -4,7 +4,7 @@ import {BehaviorSubject, Subject, Subscription} from "rxjs";
 import type {ConfigMessage, RunningConfigMessage} from "./config.service";
 import {
     closeVrPanel, DEFAULT_VR_PANEL_GRID, hasVisibleVrPanels, hideVrPanel, EMPTY_VR_PANEL_LAYOUT, emptyVrPanelLayout, isVrPanelDirection, isVrPanelGrid,
-    isVrPanelLayout, isVrPanelSlot, placeVrPanel, resizeVrPanelEdge, setVrPanelGrid, shiftVrPanel, showVrPanel, VrPanelConflict, VrPanelGrid,
+    isVrPanelLayout, isVrPanelSlot, minimizeVrPanel, placeVrPanel, resizeVrPanelEdge, setVrPanelGrid, shiftVrPanel, showVrPanel, VrPanelConflict, VrPanelGrid,
     VrPanel, VrPanelLayout, VrPanelPosition,
 } from "../main-view/vr-panel-layout";
 
@@ -22,6 +22,8 @@ export interface UIMessage extends BaseMessage {
     show?: string,
     submenu?: string,
     scroll?: "top" | "up" | "down" | "bottom",
+    /** VR panel to scroll; the focused panel when omitted. */
+    scroll_tab?: string,
     visible?: boolean,
     section?: UISectionRequest,
     slot?: string,
@@ -33,8 +35,10 @@ export interface UIMessage extends BaseMessage {
     panel_request_id?: string,
     allow_relocation?: boolean,
     panel?: {
-        operation: "place" | "close" | "hide" | "resize" | "shift" | "grid" | "list",
+        operation: "place" | "close" | "hide" | "resize" | "shift" | "grid" | "list" | "minimize",
         tab?: string,
+        /** "minimize" only: true minimizes the panel, false restores its full size. */
+        minimized?: boolean,
         slot?: string,
         column?: number,
         row?: number,
@@ -64,7 +68,7 @@ export interface UIPanelResult {
     panels?: VrPanel[];
 }
 
-type UIChange = Pick<UIMessage, "type" | "show" | "submenu" | "scroll">;
+type UIChange = Pick<UIMessage, "type" | "show" | "submenu" | "scroll" | "scroll_tab">;
 type NavigationMessage = { type: "request-current" }
     | { type: "navigation"; navigation: UIChange }
     | { type: "visibility"; visible: boolean }
@@ -297,6 +301,8 @@ export class UIService implements OnDestroy {
             const grid = { columns: panel.columns, rows: panel.rows };
             if (!isVrPanelGrid(grid)) throw new Error("Invalid VR panel grid.");
             return setVrPanelGrid(layout, grid, relocate);
+        } else if (panel?.operation === "minimize" && panel.tab) {
+            return minimizeVrPanel(layout, panel.tab, panel.minimized !== false, relocate);
         } else if ((panel?.operation === "close" || panel?.operation === "hide") && panel.tab) {
             return panel.operation === "close" ? closeVrPanel(layout, panel.tab) : hideVrPanel(layout, panel.tab);
         }

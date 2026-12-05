@@ -1,5 +1,5 @@
 import {
-    closeVrPanel, EMPTY_VR_PANEL_LAYOUT, emptyVrPanelLayout, hideVrPanel, placeVrPanel, resizeVrPanelEdge, setVrPanelGrid, shiftVrPanel, showVrPanel,
+    closeVrPanel, EMPTY_VR_PANEL_LAYOUT, emptyVrPanelLayout, hideVrPanel, isVrPanelLayout, minimizeVrPanel, placeVrPanel, resizeVrPanelEdge, setVrPanelGrid, shiftVrPanel, showVrPanel,
     VrPanelConflict, VrPanelLayout, vrPanelRect,
 } from "./vr-panel-layout";
 
@@ -169,6 +169,18 @@ describe("VR panel grid", () => {
         layout = showVrPanel(layout, "chat");
         expect(visible(layout)).toEqual(["chat", "status"]);
         expect(() => hideVrPanel(layout, "logbook")).toThrowError(/not displayed/);
+    });
+
+    it("minimizes the chat in its cells and restores it when shown again", () => {
+        let layout = showVrPanel(EMPTY_VR_PANEL_LAYOUT, "chat", undefined, "left", 1, 2);
+        layout = hideVrPanel(minimizeVrPanel(layout, "chat", true), "chat");
+        layout = minimizeVrPanel(layout, "chat", true);
+        expect(layout.panels).toEqual([{ tab: "chat", column: 0, row: 0, columns: 1, rows: 2, minimized: true }]);
+        expect(isVrPanelLayout(layout)).toBeTrue();
+        expect(showVrPanel(layout, "chat").panels[0].minimized).toBeUndefined();
+        expect(minimizeVrPanel(layout, "chat", false).panels[0].minimized).toBeUndefined();
+        expect(minimizeVrPanel(EMPTY_VR_PANEL_LAYOUT, "chat", true).panels[0].minimized).toBeTrue();
+        expect(() => minimizeVrPanel(layout, "status", true)).toThrowError(/cannot be minimized/);
     });
 
     it("keeps every cell of the largest grid inside the canvas", () => {

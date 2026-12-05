@@ -26,7 +26,12 @@ export interface VrPanel extends VrPanelCell {
     rows: number;
     /** Hidden panels keep their cells and size but never block other panels. */
     hidden?: boolean;
+    /** Minimized panels keep their cells but only show a borderless preview (the last chat messages). */
+    minimized?: boolean;
 }
+
+/** Panels that have a minimized form. */
+export const MINIMIZABLE_VR_PANELS = ["chat"];
 
 export interface VrPanelLayout {
     panels: VrPanel[];
@@ -82,6 +87,7 @@ export function isVrPanelLayout(value: unknown): value is VrPanelLayout {
         if (!panel || typeof panel.tab !== "string" || !panel.tab || tabs.has(panel.tab)
             || (panel.submenu !== undefined && typeof panel.submenu !== "string")
             || (panel.hidden !== undefined && typeof panel.hidden !== "boolean")
+            || (panel.minimized !== undefined && typeof panel.minimized !== "boolean")
             || !Number.isInteger(panel.column) || panel.column < 0 || !isGridSize(panel.columns)
             || !Number.isInteger(panel.row) || panel.row < 0 || !isGridSize(panel.rows)
             || panel.column + panel.columns > grid.columns || panel.row + panel.rows > grid.rows
@@ -252,7 +258,9 @@ export function showVrPanel(layout: VrPanelLayout, tab: string, submenu?: string
             ({ columns: width, rows: height } = fitted);
         }
     }
-    const base = { ...existing, tab, ...(submenu ? { submenu } : {}), columns: width, rows: height };
+    const { minimized: _, ...kept } = existing ?? ({} as Partial<VrPanel>);
+    // Showing a panel again always brings back its full size.
+    const base = { ...kept, tab, ...(submenu ? { submenu } : {}), columns: width, rows: height };
     if (!cell && position) {
         cell = resolve(position, width, height, grid);
     } else if (!cell && existing) {
@@ -355,6 +363,15 @@ export function hideVrPanel(layout: VrPanelLayout, tab: string): VrPanelLayout {
     const panels = layout.panels.map(panel => panel.tab === tab ? { ...panel, hidden: true } : panel);
     const focused = layout.focused === tab ? lastVisible(panels) : layout.focused;
     return { ...layout, panels, focused };
+}
+
+/** Minimizes a panel in place, or restores its full size; a closed or hidden panel is shown first. */
+export function minimizeVrPanel(layout: VrPanelLayout, tab: string, minimized: boolean,
+    allowRelocation = false): VrPanelLayout {
+    if (!MINIMIZABLE_VR_PANELS.includes(tab)) throw new Error(`The ${tab} panel cannot be minimized.`);
+    const shown = showVrPanel(layout, tab, undefined, undefined, undefined, undefined, allowRelocation);
+    if (!minimized) return shown;
+    return { ...shown, panels: shown.panels.map(panel => panel.tab === tab ? { ...panel, minimized: true } : panel) };
 }
 
 export function hasVisibleVrPanels(layout: VrPanelLayout): boolean {

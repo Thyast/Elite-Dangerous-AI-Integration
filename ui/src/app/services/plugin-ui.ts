@@ -27,6 +27,7 @@ interface UIElementProperties {
   row_actions?: ListAction[];
   count_labels?: {one: string; many: string};
   details_collapsible?: boolean;
+  scroll_to_highlighted?: boolean;
   text?: UIText;
   tone?: "default" | "info" | "warning" | "success" | "muted" | "danger";
   outlined?: boolean;

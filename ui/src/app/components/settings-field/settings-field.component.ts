@@ -1,4 +1,5 @@
-import { Component, Input, Output, EventEmitter, inject, forwardRef, DestroyRef, OnChanges } from "@angular/core";
+import { Component, Input, Output, EventEmitter, inject, forwardRef, DestroyRef, ElementRef,
+    AfterViewChecked, OnChanges, OnDestroy } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -45,10 +46,11 @@ import { ConfirmationDialogService } from "../../services/confirmation-dialog.se
     templateUrl: "./settings-field.component.html",
     styleUrl: "./settings-field.component.css",
 })
-export class SettingsFieldComponent implements OnChanges {
+export class SettingsFieldComponent implements OnChanges, AfterViewChecked, OnDestroy {
     private readonly translate = inject(TranslateService);
     private readonly confirmation = inject(ConfirmationDialogService);
     private readonly destroyRef = inject(DestroyRef);
+    private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
     /**
      * The field definition containing type, label, and other metadata.
@@ -69,15 +71,49 @@ export class SettingsFieldComponent implements OnChanges {
 
     private readonly collapsedGroups = new Set<string>();
     private highlightedRows = new Set<string>();
+    private scrollPending = false;
+    private scrollObserver?: IntersectionObserver;
 
     ngOnChanges(): void {
         const highlighted = this.field?.items?.filter(row => row.highlighted) ?? [];
+        const newHighlight = highlighted.some(row => !this.highlightedRows.has(row.key));
+        if (this.field?.scroll_to_highlighted && newHighlight) {
+            this.scrollObserver?.disconnect();
+            this.scrollObserver = undefined;
+            this.scrollPending = true;
+        } else if (!this.field?.scroll_to_highlighted || !highlighted.length) {
+            this.scrollObserver?.disconnect();
+            this.scrollObserver = undefined;
+            this.scrollPending = false;
+        }
         for (const row of highlighted) {
             if (row.group !== undefined && !this.highlightedRows.has(row.key)) {
                 this.collapsedGroups.delete(row.group);
             }
         }
         this.highlightedRows = new Set(highlighted.map(row => row.key));
+    }
+
+    ngAfterViewChecked(): void {
+        if (!this.scrollPending || this.scrollObserver) return;
+        const row = this.host.nativeElement.querySelector<HTMLElement>(".list-row.highlighted");
+        if (!row) return;
+        const visibleArea = this.host.nativeElement.closest(".mat-mdc-tab-body")
+            ?? this.host.nativeElement.closest(".tab-content-container") ?? this.host.nativeElement;
+        this.scrollObserver = new IntersectionObserver(entries => {
+            if (!this.scrollPending || !entries.some(entry => entry.isIntersecting)) return;
+            const current = this.host.nativeElement.querySelector<HTMLElement>(".list-row.highlighted");
+            if (!current) return;
+            current.scrollIntoView({block: "nearest", inline: "nearest", behavior: "auto"});
+            this.scrollPending = false;
+            this.scrollObserver?.disconnect();
+            this.scrollObserver = undefined;
+        });
+        this.scrollObserver.observe(visibleArea);
+    }
+
+    ngOnDestroy(): void {
+        this.scrollObserver?.disconnect();
     }
 
     /**

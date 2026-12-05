@@ -31,12 +31,16 @@
     } @else if (isPanelLayout) {
         <div class="vr-panels">
             @for (panel of vrPanels.panels; track panel.tab) {
-                <section class="vr-panel" [class.focused]="panel.tab === vrPanels.focused" [ngStyle]="panelStyle(panel)">
+                <section class="vr-panel" [attr.data-tab]="panel.tab" [class.focused]="panel.tab === vrPanels.focused" [class.minimized]="panel.minimized" [ngStyle]="panelStyle(panel)">
                     @switch (panel.tab) {
                         @case ("chat") {
-                            <div class="tab-content-container chat-container">
-                                <app-chat-container [showEvents]="showChatEvents"></app-chat-container>
-                            </div>
+                            @if (panel.minimized) {
+                                <app-chat-container class="minimized-chat" [limit]="2" [showEvents]="false"></app-chat-container>
+                            } @else {
+                                <div class="tab-content-container chat-container">
+                                    <app-chat-container [showEvents]="showChatEvents"></app-chat-container>
+                                </div>
+                            }
                         }
                         @case ("status") {
                             <div class="tab-content-container"><div class="status-container-tab"><app-status-container></app-status-container></div></div>

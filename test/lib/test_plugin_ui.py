@@ -171,11 +171,17 @@ def register_upgrade_view(manager, guid='upgrades-guid', title='Am\u00e9lioratio
     ('Je veux 5 par 4', None),
     ('une grille de 5 colonnes et 4 lignes', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
     ('grille de cinq en largeur et quatre en hauteur', ('setUIPanelGrid', {'columns': 5, 'rows': 4})),
-    ('agrandis le chat', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': 1})),
+    ('agrandis le chat', ('minimizeUIPanel', {'tab': 'chat', 'minimized': False})),
     ('agrandis les plans du vaisseau', ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 1})),
     ('\u00c9tant les plans du vaisseau vers le bas,',
      ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 1})),
-    ('r\u00e9duis le chat', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': -1})),
+    ('r\u00e9duis le chat', ('minimizeUIPanel', {'tab': 'chat', 'minimized': True})),
+    ('Minimise la fen\u00eatre du chat.', ('minimizeUIPanel', {'tab': 'chat', 'minimized': True})),
+    ('restaure le chat', ('minimizeUIPanel', {'tab': 'chat', 'minimized': False})),
+    ('minimise le statut', None),
+    ('r\u00e9duis le chat de deux cellules', ('resizeUIPanel', {'tab': 'chat', 'direction': 'down', 'cells': -2})),
+    ('r\u00e9duis les plans du vaisseau',
+     ('resizeUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': -1})),
     ('D\u00e9cale le chat \u00e0 droite.', ('shiftUIPanel', {'tab': 'chat', 'direction': 'right', 'cells': 1})),
     ('d\u00e9cale les plans du vaisseau de deux cases vers le bas',
      ('shiftUIPanel', {'tab': 'plugin:upgrades-guid:upgrades', 'direction': 'down', 'cells': 2})),
@@ -221,6 +227,42 @@ def test_vr_panel_commands_are_parsed_without_the_llm(manager, ui_actions, monke
     result = action_manager.runAction(prediction[0], {})
     assert not result['content'].startswith('ERROR:')
     assert len(messages) == 1
+
+
+@pytest.mark.parametrize('command, expected', [
+    ('d\u00e9file la route commerciale vers le bas.', ('scrollUI', {'direction': 'down', 'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('Scroll la route commerciale vers le bas.', ('scrollUI', {'direction': 'down', 'tab': 'plugin:upgrades-guid:upgrades'})),
+    ('fais d\u00e9filer le chat tout en haut', ('scrollUI', {'direction': 'top', 'tab': 'chat'})),
+    ('d\u00e9file vers le haut dans le statut', ('scrollUI', {'direction': 'up', 'tab': 'status'})),
+    ('d\u00e9file vers le bas', ('scrollUI', {'direction': 'down'})),
+    ('d\u00e9file les plongeurs vers le bas', None),
+])
+def test_panel_scroll_commands_name_their_panel(manager, ui_actions, command, expected):
+    manager, _ = manager
+    plugin = register_upgrade_view(manager)
+    views = plugin.get_ui_views()
+    views[0]['voice_aliases'] = ['route commerciale']
+    plugin.get_ui_views = lambda: views
+    manager.publish_plugin_ui(plugin)
+    action_manager, _, _ = ui_actions
+    actions_ui.configure_plugin_ui(manager, action_manager)
+    assert actions_ui.parse_vr_panel_command(command) == expected
+
+
+def test_scrolling_a_named_panel_targets_it_only_when_displayed(ui_actions, monkeypatch):
+    monkeypatch.setattr(actions_ui, 'get_config', lambda: {'overlay_mode': 'vr-full', 'overlay_vr_full_layout': 'panels'})
+    sent = []
+    def send(message):
+        sent.append(message)
+        if message.get('panel_request_id'):
+            actions_ui.handle_ui_panel_result({'request_id': message['panel_request_id'], 'success': True,
+                                               'panels': [{'tab': 'chat'}, {'tab': 'status', 'hidden': True}]})
+    monkeypatch.setattr(actions_ui, 'send_message', send)
+    assert actions_ui.scroll_ui({'direction': 'down', 'tab': 'chat'}, {}) == 'Chat scrolled down'
+    assert sent[-1] == {'type': 'ui', 'scroll': 'down', 'scroll_tab': 'chat'}
+    with pytest.raises(ValueError, match='not displayed'):
+        actions_ui.scroll_ui({'direction': 'down', 'tab': 'status'}, {})
+    assert sent[-1]['panel'] == {'operation': 'list'}
 
 
 def test_panel_collision_requires_an_explicit_confirmation(ui_actions, monkeypatch):

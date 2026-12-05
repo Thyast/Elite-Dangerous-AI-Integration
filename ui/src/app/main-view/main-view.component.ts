@@ -272,7 +272,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
             (uiMessage) => {
                 if (uiMessage === null) return;
                 if (uiMessage.scroll) {
-                    this.scrollActiveTab(uiMessage.scroll);
+                    this.scrollActiveTab(uiMessage.scroll, uiMessage.scroll_tab);
                     return;
                 }
                 const tabName = uiMessage.show;
@@ -362,6 +362,13 @@ export class MainViewComponent implements OnInit, OnDestroy {
 
     panelStyle(panel: VrPanel): Record<string, string> {
         const rect = vrPanelRect(this.vrPanels, panel);
+        if (panel.minimized && !panel.hidden) {
+            // The preview sits on the bottom edge of the chat's cells and only takes the height of its messages.
+            return {
+                left: `${rect.left}%`, width: `${rect.width}%`, bottom: `${100 - rect.top - rect.height}%`,
+                "max-height": `${rect.height}%`,
+            };
+        }
         return {
             left: `${rect.left}%`, top: `${rect.top}%`, width: `${rect.width}%`, height: `${rect.height}%`,
             // Hidden panels stay mounted so their content and scroll position survive until they are shown again.
@@ -431,9 +438,10 @@ export class MainViewComponent implements OnInit, OnDestroy {
         return "rocket_launch";
     }
 
-    private scrollActiveTab(direction: "top" | "up" | "down" | "bottom"): void {
-        const activeTab = document.querySelector<HTMLElement>(
-            this.isPanelLayout ? ".vr-panel.focused" : ".mat-mdc-tab-body-active");
+    private scrollActiveTab(direction: "top" | "up" | "down" | "bottom", tab?: string): void {
+        const panelSelector = tab ? `.vr-panel[data-tab="${CSS.escape(tab)}"]` : ".vr-panel.focused";
+        const activeTab = this.host.nativeElement.querySelector<HTMLElement>(
+            this.isPanelLayout ? panelSelector : ".mat-mdc-tab-body-active");
         if (!activeTab) return;
 
         const scrollContainer = Array.from(activeTab.querySelectorAll<HTMLElement>("*")).find((element) => {
@@ -521,6 +529,7 @@ export class MainViewComponent implements OnInit, OnDestroy {
                 vrLayout: panels ? "panels" : "window",
                 vrSizeMeters: settings?.overlay_vr_size_meters ?? (panels ? 2.4 : 0.9),
                 vrAspect: settings?.overlay_vr_aspect ?? 9 / 16,
+                vrEyeHeight: full ? this.config?.overlay_vr_eye_height : undefined,
                 vrAnchor: full ? "world" : this.config?.overlay_vr_anchor ?? "head",
                 vrHorizontalOffset: settings?.overlay_vr_horizontal_offset ?? 0,
                 vrVerticalOffset: settings?.overlay_vr_vertical_offset ?? 0,

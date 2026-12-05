@@ -357,6 +357,9 @@ Set `details_collapsible=True` on a list to put row details behind a native
 disclosure, initially closed; the compact `summary` stays visible. Without this
 flag existing detail rendering is unchanged. A newly `highlighted` row is
 accented and reveals its collapsed group, which the user can collapse again.
+Set `scroll_to_highlighted=True` to bring a newly highlighted row into view
+when the list becomes visible. Refreshes with the same highlighted row do not
+override the user's scroll position.
 
 Row actions are visible icon buttons by default. `secondary=True` moves an
 action into the row's overflow menu. An optional `confirmation` translation key

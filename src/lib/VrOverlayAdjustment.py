@@ -129,6 +129,7 @@ def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.casefold())
     text = "".join(char for char in text if not unicodedata.combining(char))
     text = text.replace("\u2019", "'")
+    text = re.sub(r"[\u00ab\u00bb\u201c\u201d\"]", " ", text)
     # Drop STT punctuation but keep decimal commas such as "0,5".
     text = re.sub(r"(?<!\d),|,(?!\d)|[;:!?]", " ", text)
     return re.sub(r"\s+", " ", text).strip().strip(".").strip()
@@ -147,7 +148,7 @@ def normalize_command(text: str, assistant_name: str = "") -> str:
     text = re.sub(r"\boverlaid\b", "overlay", text)
     text = re.sub(r"^(?:s'il te plait|please)[,:\s]+|[,:\s]+(?:s'il te plait|please)$", "", text)
     return re.sub(
-        r"^(?:on va|on peut|je veux|je voudrais|j'aimerais|tu peux|peux[- ]tu|pourrais[- ]tu|"
+        r"^(?:(?:on )?vas?|allons|je vais|il faut|on peut|je veux|je voudrais|j'aimerais|tu peux|peux[- ]tu|pourrais[- ]tu|"
         r"can you|could you|let's)\s+", "", text,
     )
 
@@ -293,8 +294,8 @@ def resize_request(text: str) -> tuple[int, str, str] | None:
     text = normalize(text)
     verb = re.match(
         r"(?:(agrandi[rst]?|et ?tend(?:s|re)?|etend(?:s|re)?|elargi[rst]?|allonge[rz]?|grandi[rst]?|grow|enlarge|extend|expand|widen|stretch)"
-        r"|(redui[rst]?|reduire|retreci[rst]?|raccourci[rst]?|diminue[rz]?|shrink|reduce))\s+"
-        r"(?:(?:la |l')?(?:fenetre|overlay|interface)(?: vr)?\s+|(?:the )?(?:window|overlay)\s+)?",
+        r"|(redui[rst]?|reduire|retreci[rst]?|raccourci[rst]?|diminue[rz]?|shrink|reduce))(?:\s+|$)"
+        r"(?:(?:la |l')?(?:fenetre|overlay|interface)(?: vr)?(?:\s+|$)|(?:the )?(?:window|overlay)(?:\s+|$))?",
         text,
     )
     if not verb:
@@ -306,6 +307,9 @@ def resize_request(text: str) -> tuple[int, str, str] | None:
                  or re.fullmatch(rf"{amount}\s+(?:{pattern})", rest))
         if match:
             return (1 if verb[1] else -1), direction, match["amount"] or ""
+    # Without a direction, the whole window scales around its centre and keeps its proportions.
+    if match := re.fullmatch(rf"{amount}?", rest):
+        return (1 if verb[1] else -1), "both", match["amount"] or ""
     return None
 
 
@@ -313,7 +317,7 @@ def resize_dimensions(settings: Mapping[str, float], sign: int, direction: str, 
     """Resize one side of the window, keeping the opposite edge fixed, or both sides for an axis."""
     width = settings["overlay_vr_size_meters"]
     height = width * settings["overlay_vr_aspect"]
-    horizontal = direction in ("left", "right", "horizontal")
+    horizontal = direction in ("left", "right", "horizontal", "both")
     if not amount_text:
         delta = 0.1
     elif re.search(r"(?:%|pour ?cents?|percent|per cent)$", amount_text):
@@ -323,6 +327,12 @@ def resize_dimensions(settings: Mapping[str, float], sign: int, direction: str, 
     if delta <= 0:
         raise ValueError("Use a positive amount.")
     delta *= sign
+    if direction == "both":
+        # A centimetre amount applies to the width; the height follows to keep the aspect.
+        size = round(width + delta, 4)
+        validate_profile({**settings, "overlay_vr_size_meters": size})
+        return {"overlay_vr_size_meters": size, "overlay_vr_aspect": settings["overlay_vr_aspect"],
+                "horizontal": 0.0, "vertical": 0.0}
     shift = {"right": 1, "up": 1, "left": -1, "down": -1}.get(direction, 0) * delta / 2
     if horizontal:
         width += delta
@@ -599,7 +609,7 @@ class VrOverlayAdjustment:
                     self.say(
                         f"Commande non reconnue\u00a0: \u00ab\u00a0{text}\u00a0\u00bb. Dis plus haut, plus bas, \u00e0 gauche, \u00e0 droite, plus pr\u00e8s, plus loin, "
                         "rotation sur l'axe horizontal ou vertical, avec une valeur optionnelle en m\u00e8tres ou degr\u00e9s. "
-                        "Tu peux aussi dire facteur de r\u00e9duction \u00e0 cinq, opacit\u00e9 \u00e0 vingt-cinq pour cent ou agrandis la fen\u00eatre vers le haut de dix centim\u00e8tres. "
+                        "Tu peux aussi dire facteur de r\u00e9duction \u00e0 cinq, opacit\u00e9 \u00e0 vingt-cinq pour cent ou agrandis ou \u00e9tends la fen\u00eatre vers le haut de dix centim\u00e8tres. "
                         "Termine par valider la position ou annuler.",
                         f"Unknown command: \"{text}\". Say up, down, left, right, closer, farther, pitch or yaw, optionally with metres or degrees. "
                         "You can also say set reduction factor to five, set opacity to 25 percent or grow the window up by ten centimetres. "
@@ -642,6 +652,12 @@ class VrOverlayAdjustment:
                         f"COVAS recenter not confirmed: {reason}. No commands were sent to the game or OpenKneeboard.", True,
                     )
                     return
+                eye_height = message.get("eye_height")
+                if isinstance(eye_height, (int, float)) and not isinstance(eye_height, bool) and math.isfinite(eye_height) and abs(eye_height) <= 3:
+                    try:
+                        self.save({"overlay_vr_eye_height": float(eye_height)})
+                    except OSError as error:
+                        log("warn", f"Could not save the VR eye height: {error}")
                 try:
                     kneeboard_sent = self.recenter()
                 except Exception as error:
@@ -770,7 +786,7 @@ class VrOverlayAdjustment:
                     "D'accord. Tu peux dire plus haut, plus bas, \u00e0 gauche, \u00e0 droite, plus pr\u00e8s, plus loin, "
                     "rotation sur l'axe horizontal ou vertical. Les pas par d\u00e9faut sont cinq centim\u00e8tres et cinq degr\u00e9s. "
                     "Tu peux pr\u00e9ciser une valeur en m\u00e8tres, centim\u00e8tres ou degr\u00e9s, ou dire taille de la fen\u00eatre \u00e0 un m\u00e8tre, courbure \u00e0 trente degr\u00e9s, facteur de r\u00e9duction \u00e0 cinq ou opacit\u00e9 \u00e0 vingt-cinq pour cent. "
-                    "Pour changer le format, dis agrandis ou r\u00e9duis la fen\u00eatre vers le haut, le bas, la gauche, la droite, verticalement ou horizontalement, de dix centim\u00e8tres ou de vingt pour cent. "
+                    "Pour changer le format, dis agrandis, \u00e9tends ou r\u00e9duis la fen\u00eatre vers le haut, le bas, la gauche, la droite, verticalement ou horizontalement, de dix centim\u00e8tres ou de vingt pour cent. "
                     "Termine par valider la position ou annuler.",
                     "Okay. Say up, down, left, right, closer, farther, pitch or yaw. Default steps are five centimetres and five degrees. "
                     "You can specify metres, centimetres or degrees, or say set window size to one metre, set curvature to thirty degrees, set reduction factor to five or set opacity to 25 percent. "

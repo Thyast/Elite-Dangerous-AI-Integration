@@ -113,7 +113,7 @@ export function createVrPlacementAdjustment({ controller, options, placement, ga
       if (!pose) throw new Error('No fresh headset pose is available. In OpenXR, check the gaze integration and enter VR before retrying.');
       gazeZoom?.setPaused(true);
       apply(current, structuredClone(pose));
-      return { active, recentered: true };
+      return { active, recentered: true, eye_height: pose.position.y };
     } finally {
       if (generation === startedGeneration) {
         recentering = false;

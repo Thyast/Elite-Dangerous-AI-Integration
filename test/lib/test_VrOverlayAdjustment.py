@@ -19,7 +19,8 @@ from lib.VrOverlayAdjustment import PANEL_PROFILE_DEFAULTS, PROFILE_DEFAULTS, PO
     "Ajuste la position de la fen\u00eatre de Covas:Next.",
     "ajuste la position de la GUI", "r\u00e8gle la position de la fen\u00eatre",
     "Adjust the position of the window", "adjust position window",
-    "r\u00e8gle la fen\u00eatre", "on va r\u00e9gler la fen\u00eatre d'overlaid.",
+    "r\u00e8gle la fen\u00eatre", "on va r\u00e9gler la fen\u00eatre d'overlaid.", "va r\u00e9gler la fen\u00eatre",
+    "il faut r\u00e9gler la fen\u00eatre", "je vais ajuster la fen\u00eatre",
     "r\u00e8gle la fen\u00eatre Kovacs Next", "ajuste la position de la fen\u00eatre de Kovac Next",
     "r\u00e8gle l'overlay", "peux-tu r\u00e9gler la fen\u00eatre de l\u2019overlay VR",
     "je voudrais ajuster la GUI de Covac:Next", "please adjust the overlay",
@@ -267,10 +268,14 @@ def test_invalid_or_rejected_profile_is_reported_without_saving_or_recentering()
 
 @pytest.mark.parametrize("command,width,height,horizontal,vertical", [
     ("agrandis la fen\u00eatre vers le haut de 10 cm", 0.9, 0.60625, 0, 0.05),
+    ("\u00e9tends la fen\u00eatre vers le bas de 10 cm", 0.9, 0.60625, 0, -0.05),
     ("Simone, \u00e9tends la fen\u00eatre de 20 % vers la droite", 1.08, 0.50625, 0.09, 0),
     ("et tends la fen\u00eatre vers le bas", 0.9, 0.60625, 0, -0.05),
     ("r\u00e9duis la fen\u00eatre verticalement de 10 pour cent", 0.9, 0.455625, 0, 0),
     ("shrink the window horizontally by 10 cm", 0.8, 0.50625, 0, 0),
+    ("Agrandis la fen\u00eatre de 30 cm.", 1.2, 0.675, 0, 0),
+    ("\u00ab Agrandis la fen\u00eatre. \u00bb", 1.0, 0.5625, 0, 0),
+    ("r\u00e9duis la fen\u00eatre de 10 %", 0.81, 0.455625, 0, 0),
 ])
 def test_directional_resize_changes_only_one_dimension_and_keeps_the_opposite_edge(command, width, height, horizontal, vertical):
     h = Harness()
@@ -348,6 +353,7 @@ def test_commands_only_intercept_placement_requests_outside_a_session():
 
 @pytest.mark.parametrize("command", [
     "on va r\u00e9gler la fen\u00eatre d'overlaid.",
+    "va r\u00e9gler la fen\u00eatre.",
     "Simon, r\u00e8gle la fen\u00eatre Kovacs Next.",
     "Simonne ajuste la position de la fen\u00eatre de Kovac Next.",
 ])
@@ -458,6 +464,17 @@ def test_recenter_respects_game_permissions_and_in_flight_actions(blocked):
     assert h.control.handle_input("recentre la vue")
     h.recenter.assert_not_called()
     assert h.replies[-1][1]
+
+
+def test_recenter_saves_the_headset_height_for_the_next_startup():
+    h = Harness()
+    h.begin()
+    h.control.handle_input("recentre la vue")
+    h.respond(recentered=True, eye_height=1.18)
+    assert h.saves == [{"overlay_vr_eye_height": 1.18}]
+    h.control.handle_input("recentre la vue")
+    h.respond(recentered=True, eye_height=float("nan"))
+    assert len(h.saves) == 1
 
 
 def test_recenter_keeps_the_adjustment_transaction_and_reports_game_errors():

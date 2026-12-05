@@ -209,6 +209,7 @@ export interface OverlayCreateOptions {
     standaloneBackgroundColor?: string;
     vrSizeMeters?: number;
     vrAspect?: number;
+    vrEyeHeight?: number;
     vrAnchor?: "head" | "world";
     vrHorizontalOffset?: number;
     vrVerticalOffset?: number;

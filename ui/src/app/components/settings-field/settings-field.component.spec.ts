@@ -143,6 +143,59 @@ describe("generic list settings", () => {
         expect(root.querySelectorAll(".list-row").length).toBe(0);
     });
 
+    it("scrolls to the highlighted row when a hidden opt-in list becomes visible, without overriding manual scrolling", async () => {
+        const fixture = TestBed.createComponent(SettingsFieldComponent);
+        const container = document.createElement("div");
+        container.className = "tab-content-container";
+        container.style.cssText = "position:fixed;top:0;left:0;width:400px;height:180px;overflow:auto;display:none";
+        document.body.appendChild(container);
+        container.appendChild(fixture.nativeElement);
+        const rows = Array.from({length: 30}, (_, i) => ({key: String(i), title: `Stop ${i}`, highlighted: i === 25}));
+        try {
+            fixture.componentRef.setInput("field", {key: "hops", type: "list", items: rows, scroll_to_highlighted: true});
+            fixture.detectChanges();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            expect(container.scrollTop).toBe(0);
+            container.style.display = "block";
+            await new Promise(resolve => setTimeout(resolve, 200));
+            const row = container.querySelector<HTMLElement>(".list-row.highlighted")!;
+            expect(container.scrollTop).toBeGreaterThan(0);
+            expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(container.getBoundingClientRect().bottom + 1);
+            container.scrollTop = 0;
+            fixture.componentRef.setInput("field", {key: "hops", type: "list", items: [...rows], scroll_to_highlighted: true});
+            fixture.detectChanges();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            expect(container.scrollTop).toBe(0);
+            fixture.componentRef.setInput("field", {key: "hops", type: "list",
+                items: rows.map((item, i) => ({...item, highlighted: i === 29})), scroll_to_highlighted: true});
+            fixture.detectChanges();
+            await new Promise(resolve => setTimeout(resolve, 200));
+            expect(container.scrollTop).toBeGreaterThan(0);
+        } finally {
+            fixture.destroy();
+            container.remove();
+        }
+    });
+
+    it("does not scroll a highlighted list without the opt-in flag", async () => {
+        const fixture = TestBed.createComponent(SettingsFieldComponent);
+        const container = document.createElement("div");
+        container.className = "tab-content-container";
+        container.style.cssText = "position:fixed;top:0;left:0;width:400px;height:180px;overflow:auto";
+        document.body.appendChild(container);
+        container.appendChild(fixture.nativeElement);
+        try {
+            fixture.componentRef.setInput("field", {key: "hops", type: "list",
+                items: Array.from({length: 30}, (_, i) => ({key: String(i), title: `Stop ${i}`, highlighted: i === 25}))});
+            fixture.detectChanges();
+            await new Promise(resolve => setTimeout(resolve, 150));
+            expect(container.scrollTop).toBe(0);
+        } finally {
+            fixture.destroy();
+            container.remove();
+        }
+    });
+
     it("keeps secondary actions in a menu and requires confirmation before deletion", async () => {
         const fixture = createList();
         const row = {key: "one", title: "First", params: {sessions: 2}};

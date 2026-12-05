@@ -159,6 +159,7 @@ export interface Config {
     overlay_standalone_background_color: string;
     overlay_vr_size_meters: number;
     overlay_vr_aspect?: number;
+    overlay_vr_eye_height?: number;
     overlay_vr_anchor: "head" | "world";
     overlay_vr_full_profiles?: Record<string, Record<string, number>>;
     overlay_vr_full_last?: Record<string, number>;

@@ -17,7 +17,7 @@ import { PolicyService } from "../services/policy.service";
 import { UIMessage, UIPanelResult, UISectionRequest, UIService } from "../services/ui.service";
 import { PluginUIService } from "../services/plugin-ui.service";
 import { RegisteredUIView } from "../services/plugin-ui";
-import { EMPTY_VR_PANEL_LAYOUT, emptyVrPanelLayout, showVrPanel, VrPanelLayout } from "./vr-panel-layout";
+import { EMPTY_VR_PANEL_LAYOUT, emptyVrPanelLayout, minimizeVrPanel, showVrPanel, VrPanelLayout } from "./vr-panel-layout";
 import { TranslateModule } from "@ngx-translate/core";
 import { SettingsMenuComponent } from "../components/settings-menu/settings-menu.component";
 import { MatTabsModule } from "@angular/material/tabs";
@@ -431,6 +431,43 @@ describe("full VR interface lifecycle and voice navigation", () => {
         configs.next(base);
         fixture.destroy();
         expect(document.documentElement.classList.contains("vr-panels-window")).toBeFalse();
+    });
+
+    it("shows a minimized chat as a borderless preview on the bottom edge of its cells", () => {
+        configs.next({ overlay_mode: "vr-full", overlay_vr_full_layout: "panels" } as Config);
+        create();
+        vrPanels.next(minimizeVrPanel(showVrPanel(EMPTY_VR_PANEL_LAYOUT, "chat", undefined, "top-left"), "chat", true));
+        fixture.detectChanges();
+        const panel = fixture.nativeElement.querySelector(".vr-panel") as HTMLElement;
+        expect(panel.classList).toContain("minimized");
+        expect(getComputedStyle(panel).borderTopStyle).toBe("none");
+        expect(panel.style.top).toBe("");
+        expect(panel.style.bottom).not.toBe("");
+        expect(panel.querySelector("app-chat-container.minimized-chat")).not.toBeNull();
+        expect(panel.querySelector(".tab-content-container")).toBeNull();
+        fixture.destroy();
+    });
+
+    it("scrolls the VR panel named by a voice request rather than the focused one", () => {
+        configs.next({ overlay_mode: "vr-full", overlay_vr_full_layout: "panels" } as Config);
+        views.next([plan]);
+        create();
+        vrPanels.next(showVrPanel(showVrPanel(EMPTY_VR_PANEL_LAYOUT, plan.target), "chat", undefined, "left"));
+        fixture.detectChanges();
+        const scrollers = Array.from(fixture.nativeElement.querySelectorAll(".vr-panel") as NodeListOf<HTMLElement>)
+            .map(panel => {
+                const scroller = document.createElement("div");
+                scroller.style.cssText = "overflow-y: auto; height: 20px";
+                scroller.innerHTML = '<div style="height: 200px"></div>';
+                panel.appendChild(scroller);
+                return spyOn(scroller, "scrollBy");
+            });
+        messages.next({ type: "ui", scroll: "down", scroll_tab: plan.target } as UIMessage);
+        expect(scrollers[0]).toHaveBeenCalledTimes(1);
+        expect(scrollers[1]).not.toHaveBeenCalled();
+        messages.next({ type: "ui", scroll: "up" } as UIMessage);
+        expect(scrollers[1]).toHaveBeenCalledTimes(1);
+        fixture.destroy();
     });
 
     it("does not create a lightweight overlay if all of its content is disabled", async () => {
